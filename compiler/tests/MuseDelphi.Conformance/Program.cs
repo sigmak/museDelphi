@@ -308,6 +308,8 @@ namespace MuseDelphi.Conformance
                 ctlForm.Contains("this.File1.DropDownItems.Add(this.Exit1);"));
             Check("ctl: main menu strip",
                 ctlForm.Contains("this.MainMenuStrip = this.MainMenu1;"));
+            Check("ctl: controls shifted below menu",
+                ctlForm.Contains("c.Top += menuHeight;"));
             Check("ctl: menu click wiring",
                 ctlForm.Contains("this.Exit1.OnClick = Exit1Click;"));
             Check("ctl: popup items, not a control",

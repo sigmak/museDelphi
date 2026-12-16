@@ -49,9 +49,36 @@ namespace MuseDelphi.Compiler.Core
                 GenerateControl(sb, child, "this", root.ClassName, methods);
             foreach (DfmProperty prop in root.Properties)
                 GenerateProperty(sb, "this", root, prop, methods);
+            if (HasMainMenu(root))
+            {
+                // Delphi control coordinates start below the menu
+                // bar; a WinForms MenuStrip sits inside the client
+                // area and would cover the top controls, so shift
+                // everything down by the menu height.
+                sb.AppendLine("            if (this.MainMenuStrip != null)");
+                sb.AppendLine("            {");
+                sb.AppendLine("                int menuHeight = this.MainMenuStrip.Height;");
+                sb.AppendLine("                foreach (System.Windows.Forms.Control c in this.Controls)");
+                sb.AppendLine("                    if (c != this.MainMenuStrip) c.Top += menuHeight;");
+                sb.AppendLine("                this.Height += menuHeight;");
+                sb.AppendLine("            }");
+            }
             sb.AppendLine("            this.ResumeLayout(false);");
             sb.AppendLine("        }");
             return sb.ToString();
+        }
+
+        private static bool HasMainMenu(DfmNode root)
+        {
+            foreach (DfmNode child in root.Children)
+                if (string.Equals(child.ClassName, "TMainMenu",
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+            foreach (DfmProperty prop in root.Properties)
+                if (string.Equals(prop.Name, "Menu",
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
 
         private static void GenerateControl(
