@@ -205,7 +205,7 @@ namespace MuseDelphi.Conformance
                 File.WriteAllText(dprPath,
                     "program Hello;\n{$APPTYPE CONSOLE}\n" +
                     "begin WriteLn('hi'); end.\n");
-                CompileResult result = Compiler.CompileProject(
+                CompileResult result = MuseDelphi.Compiler.Core.Compiler.CompileProject(
                     dprPath, Path.Combine(tempDir, "out"),
                     new CompilerOptions { EmitCs = true });
                 Check("compiler: csproj", File.Exists(result.ProjectFile));

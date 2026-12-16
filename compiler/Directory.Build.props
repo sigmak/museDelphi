@@ -4,7 +4,8 @@
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <FileVersion>1.0.0.0</FileVersion>
     <LangVersion>latest</LangVersion>
-    <Nullable>enable</Nullable>
+    <!-- Nullable annotations are not used yet (same as museVB); AST fields are intentionally nullable. -->
+    <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Release PDB removal, following museVB -->
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>

@@ -40,7 +40,7 @@ namespace MuseDelphi.Vcl
             set { Text = value ?? ""; }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
     }
 
     public class TEdit : TextBox
@@ -61,7 +61,7 @@ namespace MuseDelphi.Vcl
             set { Text = value ?? ""; }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
 
         public TLabel()
         {
@@ -151,7 +151,7 @@ namespace MuseDelphi.Vcl
             set { Text = value ?? ""; }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
     }
 
     public class TPanel : Panel
@@ -164,7 +164,7 @@ namespace MuseDelphi.Vcl
             set { _caption = value ?? ""; }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
 
         public TPanel()
         {

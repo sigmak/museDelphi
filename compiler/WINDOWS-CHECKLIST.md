@@ -6,8 +6,8 @@
 ## 첫 빌드
 
 - [ ] .NET 10 SDK 설치 확인 (`dotnet --info`)
-- [ ] `cd compiler && dotnet build MuseDelphi.slnx -c Release`
-- [ ] 빌드 오류 목록 기록 (프로젝트/파일/메시지) 후 수정
+- [x] `cd compiler && dotnet build MuseDelphi.slnx -c Release` (2026-12-16 첫 실행: 11개 중 10개 성공)
+- [x] 빌드 오류 기록 후 수정 (아래 기록 참조, 재빌드 확인 대기)
 - [ ] Visual Studio 2026에서 MuseDelphi.slnx 열기 확인
 
 ## 적합성 하네스
@@ -32,4 +32,4 @@
 
 | 날짜 | 항목 | 결과 |
 |---|---|---|
-| | | |
+| 2026-12-16 | 첫 빌드 | 1 오류 86 경고. 오류: Conformance Program.cs(208) `Compiler.CompileProject`가 `MuseDelphi.Compiler` 네임스페이스로 해석됨 -> `MuseDelphi.Compiler.Core.Compiler`로 한정. 경고 대부분 Nullable enable 때문 -> museVB처럼 disable. Vcl OnClick 4곳 `new` 추가. 재빌드 대기 |
