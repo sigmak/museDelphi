@@ -1,0 +1,83 @@
+# MuseDelphi 컴파일러 + 디자이너 + IDE (뼈대 v0.1.0)
+
+Delphi 7 이하 소스(.dpr/.pas/.dfm)를 C#으로 생성해 .NET 10
+(net10-windows, WinForms) 프로젝트로 만드는 트랜스파일러의 뼈대다.
+전체 계획은 `MuseDelphi-ROADMAP.md`, 설계 배경은
+`MuseDelphi-COMPILER-DESIGN.md`, Windows 검증 항목은
+`WINDOWS-CHECKLIST.md` 참조.
+
+**아직 빌드 검증이 되지 않았다.** 작성 환경에 .NET SDK가 없어
+컴파일/실행을 확인하지 못했다. 첫 Windows 빌드에서 오류가 나올 수
+있으며, 그 수정이 로드맵 1단계의 첫 작업이다.
+
+## 구조
+
+```
+src/MuseDelphi.Runtime/       RTL 호환 (SysUtils 함수, TStringList, 예외)
+src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
+                              TLabel/TMemo/TCheckBox/TPanel, Caption,
+                              TNotifyEvent/OnClick, Application)
+src/MuseDelphi.Indy/          Indy 호환 최소 (TIdTCPClient, TIdHTTP)
+src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
+                              + DprModel(.dpr 파싱) + DfmModel(텍스트 DFM
+                              파싱/직렬화) + WinFormsCodeGen(DFM ->
+                              InitializeComponent) + SourceText(인코딩 감지)
+src/musedelphic/              커맨드 라인 컴파일러 (.dpr/.pas, --emit-cs)
+src/MuseDelphi.Designer.Core/ 헤드리스 디자이너 세션 (DFM 모델 편집)
+src/MuseDelphi.Designer.UI/   컴포넌트 팔레트, Object Inspector (최소)
+src/MuseDelphi.Designer/      디자이너 단독 셸 (Windows, 최소)
+src/MuseDelphi.IDE.Core/      헤드리스 IDE 코어 (.dpr 프로젝트 모델,
+                              최근 프로젝트, 빌드 명령 구성)
+src/MuseDelphi.IDE/           IDE 셸 (Windows, 최소)
+tests/MuseDelphi.Conformance/ 적합성 하네스 (변환/DFM 왕복/.dpr 파싱)
+samples/Hello/                콘솔 샘플
+```
+
+## 사용법 (예정, 미검증)
+
+```bash
+cd compiler
+dotnet build MuseDelphi.slnx -c Release
+# 콘솔 샘플 변환: 출력 폴더에 생성 C# + .csproj (obj/ 중간 산출물 개념)
+dotnet src/musedelphic/bin/Release/net10.0/musedelphic.dll samples/Hello/Hello.dpr /tmp/hello-out --emit-cs
+# 적합성 하네스
+dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll
+```
+
+생성된 .csproj는 MuseDelphi.Runtime/Vcl/Indy 프로젝트를 절대 경로로
+참조한다(뼈대 단계의 단순화). 이식 가능한 참조 방식은 로드맵에서 정한다.
+
+## 파서/코드생성 지원 범위 (뼈대)
+
+지원:
+- program/unit, uses (`in '파일' {폼}` 포함), `{$APPTYPE CONSOLE}`,
+  `{$R *.dfm}` 등 지시어 처리/무시
+- var/const 선언, procedure/function(파라미터, 반환형, Result),
+  클래스 선언(TForm 상속, 컴포넌트 필드, 메서드 선언과
+  `TForm1.Button1Click` 형태 구현)
+- 문장: begin/end, 대입, if/then/else, while, for to/downto,
+  repeat/until, 프로시저 호출, WriteLn/ReadLn, Exit/Break/Continue,
+  Inc/Dec
+- 식: 정수/실수/문자열/True/False/nil 리터럴, 식별자, 멤버 접근,
+  호출, 인덱스, 단항 -/not, 이항 + - * / div mod and or xor
+  = <> < > <= >=, 괄호, 문자열 연결
+- 타입 매핑: Integer->int, string->string, Boolean->bool,
+  Double/Real->double, Char->char, TObject->object, 그 외 이름 유지
+- Application.Initialize/CreateForm(TForm1, Form1)/Run 패턴
+- 텍스트 DFM 파싱/직렬화 왕복 (object/속성/중첩/end),
+  DFM -> InitializeComponent 코드와 OnClick 등 이벤트 연결
+- 소스 인코딩 감지: UTF-8 BOM/UTF-8/CP949 (CP949 디코딩 테이블 내장)
+
+미구현 (대표 항목):
+- 바이너리 DFM(TPF0) 파싱 — 명확한 오류를 낸다
+- 프로퍼티 선언, 레코드, 집합(set), 열거형, 인터페이스, 제네릭,
+  with 문, try/except/finally, case 문, 배열 타입, 포인터/메모리,
+  asm 블록, Variant, 메서드 포인터 일반형
+- 의미 분석/타입 검사 없음: 이름 풀이는 단순 매핑이라, 동명 심볼이나
+  오버로드는 깨질 수 있다. Char 리터럴은 문자열로 생성되고,
+  문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준
+  no-op으로, Create의 Owner 인자는 버리고 생성한다
+- VCL 컨트롤 7종 외 전부, DB, 3rd party shim, Indy의 TCP/HTTP 외 전부
+- .NET 하이브리드 문법 (uses System.* 등) — 설계만 있고 미구현
+- Roslyn 직접 컴파일/배포 형태 — 생성 .csproj를 dotnet build로 빌드하는
+  방식부터 시작한다

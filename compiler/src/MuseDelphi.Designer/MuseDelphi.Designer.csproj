@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MuseDelphi.Designer.UI/MuseDelphi.Designer.UI.csproj" />
+    <ProjectReference Include="../MuseDelphi.Designer.Core/MuseDelphi.Designer.Core.csproj" />
+  </ItemGroup>
+</Project>

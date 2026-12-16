@@ -1,0 +1,719 @@
+using System;
+using System.Collections.Generic;
+
+namespace MuseDelphi.Compiler.Core
+{
+    public class ParseException : Exception
+    {
+        public ParseException(string message) : base(message) { }
+    }
+
+    /// <summary>
+    /// Hand-written recursive descent parser for the Object Pascal subset
+    /// described in compiler/README.md. No ANTLR dependency (see
+    /// MuseDelphi-COMPILER-DESIGN.md).
+    /// </summary>
+    public class Parser
+    {
+        private readonly List<Token> _tokens;
+        private int _pos;
+
+        public Parser(string source)
+        {
+            _tokens = Lexer.Tokenize(source);
+        }
+
+        private Token Peek
+        {
+            get { return _tokens[Math.Min(_pos, _tokens.Count - 1)]; }
+        }
+
+        private Token Next()
+        {
+            Token t = Peek;
+            if (_pos < _tokens.Count - 1) _pos++;
+            return t;
+        }
+
+        private bool IsKeyword(string kw) { return Peek.IsKeyword(kw); }
+
+        private bool MatchKeyword(string kw)
+        {
+            if (!IsKeyword(kw)) return false;
+            Next();
+            return true;
+        }
+
+        private void ExpectKeyword(string kw)
+        {
+            if (!MatchKeyword(kw)) throw Error("expected '" + kw + "'");
+        }
+
+        private bool IsSymbol(string s)
+        {
+            return Peek.Kind == TokenKind.Symbol && Peek.Text == s;
+        }
+
+        private bool MatchSymbol(string s)
+        {
+            if (!IsSymbol(s)) return false;
+            Next();
+            return true;
+        }
+
+        private void ExpectSymbol(string s)
+        {
+            if (!MatchSymbol(s)) throw Error("expected '" + s + "'");
+        }
+
+        private string ExpectIdent()
+        {
+            if (Peek.Kind != TokenKind.Ident) throw Error("expected identifier");
+            return Next().Text;
+        }
+
+        private ParseException Error(string message)
+        {
+            return new ParseException(message + " at " + Peek.Line + ":" + Peek.Column +
+                " near '" + Peek.Text + "'");
+        }
+
+        public UnitNode ParseUnit()
+        {
+            var unit = new UnitNode();
+            SkipDirectives(unit);
+            if (MatchKeyword("program")) unit.IsProgram = true;
+            else ExpectKeyword("unit");
+            unit.Name = ExpectIdent();
+            ExpectSymbol(";");
+            SkipDirectives(unit);
+
+            while (Peek.Kind != TokenKind.Eof)
+            {
+                SkipDirectives(unit);
+                if (Peek.Kind == TokenKind.Eof) break;
+                if (MatchKeyword("interface") || MatchKeyword("implementation"))
+                {
+                    continue;
+                }
+                if (IsKeyword("uses"))
+                {
+                    ParseUses(unit);
+                    continue;
+                }
+                if (IsKeyword("var"))
+                {
+                    Next();
+                    ParseVarSection(unit.Vars);
+                    continue;
+                }
+                if (IsKeyword("const"))
+                {
+                    Next();
+                    ParseConstSection(unit.Consts);
+                    continue;
+                }
+                if (IsKeyword("type"))
+                {
+                    Next();
+                    ParseTypeSection(unit);
+                    continue;
+                }
+                if (IsKeyword("procedure") || IsKeyword("function") ||
+                    IsKeyword("constructor") || IsKeyword("destructor"))
+                {
+                    unit.Procs.Add(ParseProc());
+                    continue;
+                }
+                if (IsKeyword("begin"))
+                {
+                    Next();
+                    unit.MainBody = ParseStmtList();
+                    ExpectKeyword("end");
+                    MatchSymbol(".");
+                    break;
+                }
+                if (IsKeyword("end"))
+                {
+                    Next();
+                    MatchSymbol(".");
+                    break;
+                }
+                if (IsKeyword("initialization") || IsKeyword("finalization"))
+                {
+                    // Skeleton: treat initialization as main body.
+                    Next();
+                    unit.MainBody = ParseStmtList();
+                    continue;
+                }
+                throw Error("unexpected token in unit");
+            }
+            return unit;
+        }
+
+        private void SkipDirectives(UnitNode unit)
+        {
+            while (Peek.Kind == TokenKind.Directive)
+            {
+                string text = Next().Text;
+                if (text.IndexOf("APPTYPE", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    text.IndexOf("CONSOLE", StringComparison.OrdinalIgnoreCase) >= 0)
+                    unit.IsConsole = true;
+                // {$R *.dfm} and friends are ignored in the skeleton.
+            }
+        }
+
+        private void ParseUses(UnitNode unit)
+        {
+            ExpectKeyword("uses");
+            while (true)
+            {
+                var entry = new UsesEntry();
+                entry.Name = ExpectIdent();
+                while (MatchSymbol("."))
+                    entry.Name += "." + ExpectIdent();
+                if (MatchKeyword("in"))
+                {
+                    if (Peek.Kind != TokenKind.StringLiteral)
+                        throw Error("expected file path string in uses clause");
+                    entry.Path = Next().Text;
+                }
+                unit.Uses.Add(entry);
+                if (!MatchSymbol(",")) break;
+            }
+            ExpectSymbol(";");
+        }
+
+        private bool AtSectionEnd()
+        {
+            return Peek.Kind == TokenKind.Eof ||
+                IsKeyword("var") || IsKeyword("const") || IsKeyword("type") ||
+                IsKeyword("procedure") || IsKeyword("function") ||
+                IsKeyword("constructor") || IsKeyword("destructor") ||
+                IsKeyword("begin") || IsKeyword("end") ||
+                IsKeyword("interface") || IsKeyword("implementation") ||
+                IsKeyword("uses") || IsKeyword("initialization") ||
+                IsKeyword("finalization");
+        }
+
+        private void ParseVarSection(List<VarDecl> vars)
+        {
+            while (!AtSectionEnd())
+            {
+                var decl = new VarDecl();
+                decl.Names.Add(ExpectIdent());
+                while (MatchSymbol(","))
+                    decl.Names.Add(ExpectIdent());
+                ExpectSymbol(":");
+                decl.TypeName = ParseTypeName();
+                if (MatchSymbol("="))
+                    decl.Initializer = ParseExpr();
+                ExpectSymbol(";");
+                vars.Add(decl);
+            }
+        }
+
+        private void ParseConstSection(List<ConstDecl> consts)
+        {
+            while (!AtSectionEnd())
+            {
+                var decl = new ConstDecl();
+                decl.Name = ExpectIdent();
+                if (MatchSymbol(":"))
+                    decl.TypeName = ParseTypeName();
+                ExpectSymbol("=");
+                decl.Value = ParseExpr();
+                ExpectSymbol(";");
+                consts.Add(decl);
+            }
+        }
+
+        private string ParseTypeName()
+        {
+            if (MatchKeyword("array"))
+            {
+                if (MatchSymbol("["))
+                {
+                    int depth = 1;
+                    while (depth > 0 && Peek.Kind != TokenKind.Eof)
+                    {
+                        if (IsSymbol("[")) depth++;
+                        else if (IsSymbol("]")) depth--;
+                        Next();
+                    }
+                }
+                ExpectKeyword("of");
+                return ParseTypeName() + "[]";
+            }
+            if (MatchSymbol("^"))
+                return "object"; // pointer types are not supported yet
+            string name = ExpectIdent();
+            while (MatchSymbol("."))
+                name += "." + ExpectIdent();
+            if (MatchSymbol("<"))
+            {
+                // Generic type arguments are kept as text; code generation
+                // passes them through. Not part of Delphi 7 syntax.
+                var args = new List<string>();
+                args.Add(ParseTypeName());
+                while (MatchSymbol(","))
+                    args.Add(ParseTypeName());
+                ExpectSymbol(">");
+                name += "<" + string.Join(", ", args) + ">";
+            }
+            return name;
+        }
+
+        private void ParseTypeSection(UnitNode unit)
+        {
+            while (!AtSectionEnd())
+            {
+                string name = ExpectIdent();
+                ExpectSymbol("=");
+                if (MatchKeyword("class"))
+                {
+                    var cls = new ClassDecl();
+                    cls.Name = name;
+                    if (MatchSymbol("("))
+                    {
+                        cls.BaseClass = ParseTypeName();
+                        while (MatchSymbol(","))
+                            ParseTypeName(); // interfaces: ignored in skeleton
+                        ExpectSymbol(")");
+                    }
+                    if (MatchSymbol(";"))
+                    {
+                        // forward declaration
+                        unit.Classes.Add(cls);
+                        continue;
+                    }
+                    ParseClassMembers(cls);
+                    ExpectKeyword("end");
+                    ExpectSymbol(";");
+                    unit.Classes.Add(cls);
+                }
+                else if (IsKeyword("record") || IsKeyword("object"))
+                {
+                    // Records are not supported yet; skip to matching end.
+                    SkipToMatchingEnd();
+                    ExpectSymbol(";");
+                    unit.Aliases.Add(new TypeAliasDecl { Name = name, TargetType = "object" });
+                }
+                else if (MatchSymbol("("))
+                {
+                    // Enumeration: skip members, map to int for now.
+                    while (!IsSymbol(")") && Peek.Kind != TokenKind.Eof) Next();
+                    ExpectSymbol(")");
+                    ExpectSymbol(";");
+                    unit.Aliases.Add(new TypeAliasDecl { Name = name, TargetType = "Integer" });
+                }
+                else
+                {
+                    string target = ParseTypeName();
+                    ExpectSymbol(";");
+                    unit.Aliases.Add(new TypeAliasDecl { Name = name, TargetType = target });
+                }
+            }
+        }
+
+        private void SkipToMatchingEnd()
+        {
+            int depth = 0;
+            while (Peek.Kind != TokenKind.Eof)
+            {
+                if (IsKeyword("record") || IsKeyword("object") ||
+                    IsKeyword("class") || IsKeyword("begin") || IsKeyword("case"))
+                    depth++;
+                else if (IsKeyword("end"))
+                {
+                    depth--;
+                    Next();
+                    if (depth <= 0) return;
+                    continue;
+                }
+                Next();
+            }
+        }
+
+        private void ParseClassMembers(ClassDecl cls)
+        {
+            while (!IsKeyword("end") && Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchKeyword("private") || MatchKeyword("protected") ||
+                    MatchKeyword("public") || MatchKeyword("published") ||
+                    MatchKeyword("strict"))
+                    continue;
+                if (IsKeyword("procedure") || IsKeyword("function") ||
+                    IsKeyword("constructor") || IsKeyword("destructor"))
+                {
+                    cls.Methods.Add(ParseProcSignatureOnly());
+                    continue;
+                }
+                if (MatchKeyword("property"))
+                {
+                    // Properties are not supported yet; skip the declaration.
+                    while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof) Next();
+                    ExpectSymbol(";");
+                    continue;
+                }
+                if (MatchKeyword("class"))
+                    continue; // class procedure/var: treated as instance member
+                var field = new FieldDecl();
+                field.Names.Add(ExpectIdent());
+                while (MatchSymbol(","))
+                    field.Names.Add(ExpectIdent());
+                ExpectSymbol(":");
+                field.TypeName = ParseTypeName();
+                ExpectSymbol(";");
+                cls.Fields.Add(field);
+            }
+        }
+
+        private ProcDecl ParseProcSignatureOnly()
+        {
+            var proc = ParseProcHeader();
+            ExpectSymbol(";");
+            SkipProcDirectives();
+            return proc;
+        }
+
+        private void SkipProcDirectives()
+        {
+            // override; virtual; abstract; overload; message WM_X; etc.
+            while (Peek.Kind == TokenKind.Ident &&
+                   (IsKeyword("override") || IsKeyword("virtual") ||
+                    IsKeyword("abstract") || IsKeyword("overload") ||
+                    IsKeyword("reintroduce") || IsKeyword("stdcall") ||
+                    IsKeyword("cdecl") || IsKeyword("safecall") ||
+                    IsKeyword("register") || IsKeyword("pascal") ||
+                    IsKeyword("dynamic") || IsKeyword("message") ||
+                    IsKeyword("forward") || IsKeyword("external")))
+            {
+                Next();
+                // message/external may carry an argument before ';'
+                while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof &&
+                       Peek.Kind != TokenKind.Ident)
+                    Next();
+                if (IsSymbol(";")) Next();
+                else break;
+            }
+        }
+
+        private ProcDecl ParseProcHeader()
+        {
+            var proc = new ProcDecl();
+            if (MatchKeyword("function")) proc.IsFunction = true;
+            else if (MatchKeyword("procedure")) proc.IsFunction = false;
+            else if (MatchKeyword("constructor")) proc.IsFunction = false;
+            else if (MatchKeyword("destructor")) proc.IsFunction = false;
+            else throw Error("expected procedure/function");
+
+            string first = ExpectIdent();
+            if (MatchSymbol("."))
+            {
+                proc.OwnerClass = first;
+                proc.Name = ExpectIdent();
+            }
+            else
+            {
+                proc.Name = first;
+            }
+
+            if (MatchSymbol("("))
+            {
+                if (!IsSymbol(")"))
+                {
+                    while (true)
+                    {
+                        var param = new ParamDecl();
+                        if (MatchKeyword("var") || MatchKeyword("out"))
+                            param.ByRef = true;
+                        else
+                            MatchKeyword("const");
+                        param.Names.Add(ExpectIdent());
+                        while (MatchSymbol(","))
+                            param.Names.Add(ExpectIdent());
+                        ExpectSymbol(":");
+                        param.TypeName = ParseTypeName();
+                        if (MatchSymbol("="))
+                            param.DefaultValue = ParseExpr();
+                        proc.Params.Add(param);
+                        if (!MatchSymbol(";")) break;
+                    }
+                }
+                ExpectSymbol(")");
+            }
+
+            if (proc.IsFunction)
+            {
+                ExpectSymbol(":");
+                proc.ReturnType = ParseTypeName();
+            }
+            return proc;
+        }
+
+        private ProcDecl ParseProc()
+        {
+            var proc = ParseProcHeader();
+            ExpectSymbol(";");
+            SkipProcDirectives();
+
+            // Local declarations, then body. Without a body this is a
+            // declaration (interface section or forward).
+            while (IsKeyword("var") || IsKeyword("const"))
+            {
+                if (MatchKeyword("var")) ParseVarSection(proc.LocalVars);
+                else { Next(); ParseConstSection(proc.LocalConsts); }
+            }
+            if (IsKeyword("begin"))
+            {
+                Next();
+                proc.Body = ParseStmtList();
+                ExpectKeyword("end");
+                ExpectSymbol(";");
+            }
+            return proc;
+        }
+
+        // ---- Statements ----
+
+        private List<Stmt> ParseStmtList()
+        {
+            var list = new List<Stmt>();
+            while (!IsKeyword("end") && !IsKeyword("until") &&
+                   !IsKeyword("else") && Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchSymbol(";")) continue;
+                list.Add(ParseStmt());
+                MatchSymbol(";");
+            }
+            return list;
+        }
+
+        private Stmt ParseStmt()
+        {
+            if (MatchKeyword("begin"))
+            {
+                var block = new BlockStmt();
+                block.Statements = ParseStmtList();
+                ExpectKeyword("end");
+                return block;
+            }
+            if (MatchKeyword("if"))
+            {
+                var stmt = new IfStmt();
+                stmt.Condition = ParseExpr();
+                ExpectKeyword("then");
+                stmt.ThenBranch = ParseStmt();
+                if (MatchKeyword("else"))
+                    stmt.ElseBranch = ParseStmt();
+                return stmt;
+            }
+            if (MatchKeyword("while"))
+            {
+                var stmt = new WhileStmt();
+                stmt.Condition = ParseExpr();
+                ExpectKeyword("do");
+                stmt.Body = ParseStmt();
+                return stmt;
+            }
+            if (MatchKeyword("for"))
+            {
+                var stmt = new ForStmt();
+                stmt.Variable = ExpectIdent();
+                ExpectSymbol(":=");
+                stmt.From = ParseExpr();
+                if (MatchKeyword("downto")) stmt.DownTo = true;
+                else ExpectKeyword("to");
+                stmt.To = ParseExpr();
+                ExpectKeyword("do");
+                stmt.Body = ParseStmt();
+                return stmt;
+            }
+            if (MatchKeyword("repeat"))
+            {
+                var stmt = new RepeatStmt();
+                stmt.Body = ParseStmtList();
+                ExpectKeyword("until");
+                stmt.Condition = ParseExpr();
+                return stmt;
+            }
+            if (IsKeyword("case") || IsKeyword("try") || IsKeyword("with"))
+                throw Error("'" + Peek.Text + "' statement is not supported yet");
+
+            Expr expr = ParseExpr();
+            if (MatchSymbol(":="))
+            {
+                var assign = new AssignStmt();
+                assign.Target = expr;
+                assign.Value = ParseExpr();
+                return assign;
+            }
+            return new CallStmt { Call = expr };
+        }
+
+        // ---- Expressions ----
+
+        public Expr ParseExpr()
+        {
+            return ParseOr();
+        }
+
+        private Expr ParseOr()
+        {
+            Expr left = ParseAnd();
+            while (IsKeyword("or") || IsKeyword("xor"))
+            {
+                string op = Next().Text.ToLowerInvariant();
+                left = new BinaryExpr { Op = op, Left = left, Right = ParseAnd() };
+            }
+            return left;
+        }
+
+        private Expr ParseAnd()
+        {
+            Expr left = ParseComparison();
+            while (IsKeyword("and"))
+            {
+                Next();
+                left = new BinaryExpr { Op = "and", Left = left, Right = ParseComparison() };
+            }
+            return left;
+        }
+
+        private Expr ParseComparison()
+        {
+            Expr left = ParseAdditive();
+            while (true)
+            {
+                string op = null;
+                if (IsSymbol("=") || IsSymbol("<>") || IsSymbol("<") ||
+                    IsSymbol(">") || IsSymbol("<=") || IsSymbol(">="))
+                    op = Next().Text;
+                else if (IsKeyword("is"))
+                {
+                    Next();
+                    op = "is";
+                }
+                else break;
+                left = new BinaryExpr { Op = op, Left = left, Right = ParseAdditive() };
+            }
+            return left;
+        }
+
+        private Expr ParseAdditive()
+        {
+            Expr left = ParseMultiplicative();
+            while (IsSymbol("+") || IsSymbol("-"))
+            {
+                string op = Next().Text;
+                left = new BinaryExpr { Op = op, Left = left, Right = ParseMultiplicative() };
+            }
+            return left;
+        }
+
+        private Expr ParseMultiplicative()
+        {
+            Expr left = ParseUnary();
+            while (true)
+            {
+                string op = null;
+                if (IsSymbol("*") || IsSymbol("/")) op = Next().Text;
+                else if (IsKeyword("div")) { Next(); op = "div"; }
+                else if (IsKeyword("mod")) { Next(); op = "mod"; }
+                else break;
+                left = new BinaryExpr { Op = op, Left = left, Right = ParseUnary() };
+            }
+            return left;
+        }
+
+        private Expr ParseUnary()
+        {
+            if (IsSymbol("-") || IsSymbol("+"))
+            {
+                string op = Next().Text;
+                return new UnaryExpr { Op = op, Operand = ParseUnary() };
+            }
+            if (MatchKeyword("not"))
+                return new UnaryExpr { Op = "not", Operand = ParseUnary() };
+            if (MatchSymbol("@"))
+                return ParseUnary(); // address-of: passed through in skeleton
+            return ParsePostfix();
+        }
+
+        private Expr ParsePostfix()
+        {
+            Expr expr = ParsePrimary();
+            while (true)
+            {
+                if (MatchSymbol("."))
+                {
+                    string name = ExpectIdent();
+                    expr = new MemberExpr { Target = expr, Name = name };
+                }
+                else if (MatchSymbol("("))
+                {
+                    var call = new CallExpr { Callee = expr };
+                    if (!IsSymbol(")"))
+                    {
+                        call.Args.Add(ParseExpr());
+                        while (MatchSymbol(","))
+                            call.Args.Add(ParseExpr());
+                    }
+                    ExpectSymbol(")");
+                    expr = call;
+                }
+                else if (MatchSymbol("["))
+                {
+                    var index = new IndexExpr { Target = expr };
+                    index.Args.Add(ParseExpr());
+                    while (MatchSymbol(","))
+                        index.Args.Add(ParseExpr());
+                    ExpectSymbol("]");
+                    expr = index;
+                }
+                else if (MatchSymbol("^"))
+                {
+                    // pointer dereference: passed through in skeleton
+                }
+                else break;
+            }
+            return expr;
+        }
+
+        private Expr ParsePrimary()
+        {
+            Token t = Peek;
+            if (t.Kind == TokenKind.Number)
+            {
+                Next();
+                return new LiteralExpr { Text = t.Text, IsString = false };
+            }
+            if (t.Kind == TokenKind.StringLiteral)
+            {
+                Next();
+                return new LiteralExpr { Text = t.Text, IsString = true };
+            }
+            if (MatchSymbol("("))
+            {
+                Expr inner = ParseExpr();
+                ExpectSymbol(")");
+                return inner;
+            }
+            if (t.Kind == TokenKind.Ident)
+            {
+                Next();
+                if (string.Equals(t.Text, "True", StringComparison.OrdinalIgnoreCase))
+                    return new LiteralExpr { Text = "true" };
+                if (string.Equals(t.Text, "False", StringComparison.OrdinalIgnoreCase))
+                    return new LiteralExpr { Text = "false" };
+                if (string.Equals(t.Text, "nil", StringComparison.OrdinalIgnoreCase))
+                    return new LiteralExpr { Text = "null" };
+                if (string.Equals(t.Text, "Self", StringComparison.OrdinalIgnoreCase))
+                    return new IdentExpr { Name = "this" };
+                return new IdentExpr { Name = t.Text };
+            }
+            throw Error("expected expression");
+        }
+    }
+}

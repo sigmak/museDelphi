@@ -1,0 +1,13 @@
+<Solution>
+  <Project Path="src/MuseDelphi.Runtime/MuseDelphi.Runtime.csproj" />
+  <Project Path="src/MuseDelphi.Vcl/MuseDelphi.Vcl.csproj" />
+  <Project Path="src/MuseDelphi.Indy/MuseDelphi.Indy.csproj" />
+  <Project Path="src/MuseDelphi.Compiler.Core/MuseDelphi.Compiler.Core.csproj" />
+  <Project Path="src/musedelphic/musedelphic.csproj" />
+  <Project Path="src/MuseDelphi.Designer.Core/MuseDelphi.Designer.Core.csproj" />
+  <Project Path="src/MuseDelphi.Designer.UI/MuseDelphi.Designer.UI.csproj" />
+  <Project Path="src/MuseDelphi.Designer/MuseDelphi.Designer.csproj" />
+  <Project Path="src/MuseDelphi.IDE.Core/MuseDelphi.IDE.Core.csproj" />
+  <Project Path="src/MuseDelphi.IDE/MuseDelphi.IDE.csproj" />
+  <Project Path="tests/MuseDelphi.Conformance/MuseDelphi.Conformance.csproj" />
+</Solution>

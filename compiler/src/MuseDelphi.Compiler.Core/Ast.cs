@@ -1,0 +1,173 @@
+using System.Collections.Generic;
+
+namespace MuseDelphi.Compiler.Core
+{
+    public class UsesEntry
+    {
+        public string Name = "";
+        public string Path;      // in 'Unit1.pas'
+        public string FormName;  // {Form1} comment in .dpr, filled by DprModel
+    }
+
+    public class VarDecl
+    {
+        public List<string> Names = new List<string>();
+        public string TypeName = "";
+        public Expr Initializer;
+    }
+
+    public class ConstDecl
+    {
+        public string Name = "";
+        public string TypeName; // may be null
+        public Expr Value;
+    }
+
+    public class ParamDecl
+    {
+        public List<string> Names = new List<string>();
+        public string TypeName = "";
+        public bool ByRef;
+        public Expr DefaultValue;
+    }
+
+    public class ProcDecl
+    {
+        public string Name = "";
+        public string OwnerClass; // implementation: TForm1.Button1Click
+        public bool IsFunction;
+        public List<ParamDecl> Params = new List<ParamDecl>();
+        public string ReturnType;
+        public List<VarDecl> LocalVars = new List<VarDecl>();
+        public List<ConstDecl> LocalConsts = new List<ConstDecl>();
+        public List<Stmt> Body; // null = declaration only
+    }
+
+    public class FieldDecl
+    {
+        public List<string> Names = new List<string>();
+        public string TypeName = "";
+    }
+
+    public class ClassDecl
+    {
+        public string Name = "";
+        public string BaseClass;
+        public List<FieldDecl> Fields = new List<FieldDecl>();
+        public List<ProcDecl> Methods = new List<ProcDecl>(); // signatures
+    }
+
+    public class TypeAliasDecl
+    {
+        public string Name = "";
+        public string TargetType = "";
+    }
+
+    public class UnitNode
+    {
+        public string Name = "";
+        public bool IsProgram;
+        public bool IsConsole;
+        public List<UsesEntry> Uses = new List<UsesEntry>();
+        public List<VarDecl> Vars = new List<VarDecl>();
+        public List<ConstDecl> Consts = new List<ConstDecl>();
+        public List<ClassDecl> Classes = new List<ClassDecl>();
+        public List<TypeAliasDecl> Aliases = new List<TypeAliasDecl>();
+        public List<ProcDecl> Procs = new List<ProcDecl>();
+        public List<Stmt> MainBody; // program begin..end, may be null
+    }
+
+    // ---- Statements ----
+
+    public abstract class Stmt { }
+
+    public class BlockStmt : Stmt
+    {
+        public List<Stmt> Statements = new List<Stmt>();
+    }
+
+    public class AssignStmt : Stmt
+    {
+        public Expr Target;
+        public Expr Value;
+    }
+
+    public class CallStmt : Stmt
+    {
+        public Expr Call;
+    }
+
+    public class IfStmt : Stmt
+    {
+        public Expr Condition;
+        public Stmt ThenBranch;
+        public Stmt ElseBranch;
+    }
+
+    public class WhileStmt : Stmt
+    {
+        public Expr Condition;
+        public Stmt Body;
+    }
+
+    public class ForStmt : Stmt
+    {
+        public string Variable = "";
+        public Expr From;
+        public Expr To;
+        public bool DownTo;
+        public Stmt Body;
+    }
+
+    public class RepeatStmt : Stmt
+    {
+        public List<Stmt> Body = new List<Stmt>();
+        public Expr Condition;
+    }
+
+    // ---- Expressions ----
+
+    public abstract class Expr { }
+
+    public class LiteralExpr : Expr
+    {
+        public string Text = ""; // number text, string value, true/false/null
+        public bool IsString;
+    }
+
+    public class IdentExpr : Expr
+    {
+        public string Name = "";
+    }
+
+    public class MemberExpr : Expr
+    {
+        public Expr Target;
+        public string Name = "";
+    }
+
+    public class CallExpr : Expr
+    {
+        public Expr Callee;
+        public List<Expr> Args = new List<Expr>();
+    }
+
+    public class IndexExpr : Expr
+    {
+        public Expr Target;
+        public List<Expr> Args = new List<Expr>();
+    }
+
+    public class BinaryExpr : Expr
+    {
+        public string Op = "";
+        public Expr Left;
+        public Expr Right;
+    }
+
+    public class UnaryExpr : Expr
+    {
+        public string Op = "";
+        public Expr Operand;
+    }
+}

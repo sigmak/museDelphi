@@ -1,0 +1,40 @@
+# MuseDelphi 로드맵
+
+museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배포)를
+따른다. 각 단계는 Windows에서 빌드/실행 검증까지가 완료 조건이다.
+
+## 1단계: 컴파일러 (뼈대 v0.1.0, 진행 중)
+
+- [x] 저장소 구조, 프로젝트 분리 (Runtime/Vcl/Indy/Compiler.Core/CLI)
+- [x] 손으로 쓴 재귀 하강 파서, AST, C# 코드 생성 (부분집합)
+- [x] .dpr 파싱, 텍스트 DFM 파싱/왕복, DFM -> InitializeComponent
+- [x] 콘솔 샘플(Hello), 폼 샘플(01-Calculator), 적합성 하네스 골격
+- [ ] Windows 첫 빌드, 컴파일 오류 수정, 샘플 변환/실행 확인
+- [ ] 적합성 하네스 통과 확인, 케이스 누적 시작
+
+## 2단계: 언어/VCL 완성
+
+- try/except/finally, case, with, 레코드, 집합, 열거형, 프로퍼티,
+  배열, 인터페이스, Variant 부분 지원
+- 바이너리 DFM 파싱, 폼 상속/프레임/데이터 모듈
+- VCL 컨트롤 확장 (메뉴, 다이얼로그, 그리드, PageControl 등)
+- Indy 확장 (TCP 서버, FTP, SMTP/POP3, SSL)
+- DB (ADO.NET 기반 TDataSet 호환)
+- 3rd party shim 프레임워크 + 첫 팩 1종
+- .NET 하이브리드 문법 (uses System.*, DotNet.Call 대응)
+
+## 3단계: 디자이너
+
+- DFM 모델 편집 캔버스 (선택/이동/크기/다중 선택), 팔레트 배치,
+  Object Inspector 속성/이벤트 편집, 핸들러 스텁 생성
+- Handel의 디자이너 UX 개념 참고 (코드 복사 아님)
+
+## 4단계: IDE
+
+- 프로젝트 탐색기, 코드 편집기(구문 강조), 디자인/코드 전환,
+  Build/Make/Run, 오류 목록과 줄 점프, 최근 프로젝트
+
+## 5단계: 배포
+
+- 배포 형태 (framework 기본 등), 릴리스 패키지, 문서 정리
+- Handel 자체를 변환하는 도그푸딩 시험
