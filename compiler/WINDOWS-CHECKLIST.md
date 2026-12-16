@@ -18,6 +18,7 @@
 - [ ] 115 passed, 0 failed (VCL 컨트롤 확장 묶음. 112/113에서 낡은
       bindfm 검사 수정, ItemIndex 순서/메뉴 겹침 검사 추가)
 - [ ] 130 passed, 0 failed (Indy 확장 묶음, indy 검사 15개 추가)
+- [ ] 142 passed, 0 failed (DB 묶음, db 검사 12개 추가)
 
 ## 샘플 변환/실행
 
@@ -42,6 +43,9 @@
 - [x] 04-Indy: 변환 -> 빌드 -> 실행, 루프백 에코 서버/클라이언트
       출력 확인 (2026-12-17, "server replied: echo: hello" / "done".
       적합성 129/130 후 검사 기대값 수정, 총수 재확인은 미보고)
+- [ ] 05-Db: 변환 -> 빌드 -> 실행, TClientDataSet 인메모리
+      출력 확인 (count=3 / raven 30 / sigmak 25 / muse 10 /
+      locate muse: 10 / after edit muse: 11 / done)
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

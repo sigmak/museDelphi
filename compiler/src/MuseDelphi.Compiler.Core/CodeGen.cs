@@ -59,7 +59,7 @@ namespace MuseDelphi.Compiler.Core
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "ReadLn", "ReadChar", "CheckMessages", "Execute",
-                "ShowModal"
+                "ShowModal", "ExecSQL"
             };
 
         private static readonly HashSet<string> BuiltinNames =
@@ -246,6 +246,116 @@ namespace MuseDelphi.Compiler.Core
                     "IndexOf" })
                 AddMember("TIdEmailAddressList", m, null);
 
+            // DB compatibility types (MuseDelphi.Db).
+            foreach (string ds in new[] { "TDataSet", "TClientDataSet",
+                    "TCustomADODataSet", "TADODataSet", "TADOQuery",
+                    "TADOTable" })
+            {
+                foreach (string m in new[] { "Open", "Close", "First",
+                        "Last", "Next", "Prior", "Append", "Insert",
+                        "Edit", "Post", "Cancel", "Delete",
+                        "DisableControls", "EnableControls" })
+                    AddMember(ds, m, null);
+                AddMember(ds, "Active", "Boolean");
+                AddMember(ds, "Bof", "Boolean");
+                AddMember(ds, "Eof", "Boolean");
+                AddMember(ds, "IsEmpty", "Boolean");
+                AddMember(ds, "RecordCount", "Integer");
+                AddMember(ds, "RecNo", "Integer");
+                AddMember(ds, "FieldCount", "Integer");
+                AddMember(ds, "Fields", "TFields");
+                AddMember(ds, "FieldByName", "TField");
+                AddMember(ds, "FindField", "TField");
+                AddMember(ds, "Locate", "Boolean");
+                AddMember(ds, "MoveBy", null);
+                AddMember(ds, "Filter", "string");
+                AddMember(ds, "Filtered", "Boolean");
+                AddMember(ds, "State", "TDataSetState");
+                foreach (string ev in new[] { "AfterOpen", "BeforeClose",
+                        "AfterClose", "AfterScroll", "BeforeScroll",
+                        "BeforeInsert", "AfterInsert", "BeforeEdit",
+                        "AfterEdit", "BeforePost", "AfterPost",
+                        "BeforeDelete", "AfterDelete", "BeforeCancel",
+                        "AfterCancel" })
+                    AddMember(ds, ev, null);
+            }
+            AddMember("TClientDataSet", "FieldDefs", "TFieldDefs");
+            AddMember("TClientDataSet", "CreateDataSet", null);
+            AddMember("TClientDataSet", "CloseDataSet", null);
+            AddMember("TClientDataSet", "SaveToFile", null);
+            AddMember("TClientDataSet", "LoadFromFile", null);
+            foreach (string ado in new[] { "TCustomADODataSet",
+                    "TADODataSet", "TADOQuery", "TADOTable" })
+            {
+                AddMember(ado, "Connection", "TADOConnection");
+                AddMember(ado, "ConnectionString", "string");
+                AddMember(ado, "CommandText", "string");
+                AddMember(ado, "Parameters", "TParameters");
+                AddMember(ado, "ExecSQL", "Integer");
+            }
+            AddMember("TADOQuery", "SQL", "TStringList");
+            AddMember("TADOTable", "TableName", "string");
+            AddMember("TField", "FieldName", "string");
+            AddMember("TField", "AsString", "string");
+            AddMember("TField", "AsInteger", "Integer");
+            AddMember("TField", "AsFloat", null);
+            AddMember("TField", "AsBoolean", "Boolean");
+            AddMember("TField", "AsDateTime", null);
+            AddMember("TField", "Value", null);
+            AddMember("TField", "IsNull", "Boolean");
+            AddMember("TField", "DataType", "TFieldType");
+            AddMember("TField", "Size", "Integer");
+            AddMember("TField", "Clear", null);
+            AddMember("TFields", "Count", "Integer");
+            AddMember("TFields", "FindField", "TField");
+            AddMember("TFieldDefs", "Count", "Integer");
+            AddMember("TFieldDefs", "Add", null);
+            AddMember("TFieldDefs", "Clear", null);
+            AddMember("TFieldDefs", "Find", "TFieldDef");
+            AddMember("TFieldDef", "Name", "string");
+            AddMember("TFieldDef", "DataType", "TFieldType");
+            AddMember("TFieldDef", "Size", "Integer");
+            AddMember("TADOConnection", "ConnectionString", "string");
+            AddMember("TADOConnection", "Provider", "string");
+            AddMember("TADOConnection", "Connected", "Boolean");
+            AddMember("TADOConnection", "LoginPrompt", "Boolean");
+            foreach (string m in new[] { "Open", "Close", "BeginTrans",
+                    "CommitTrans", "RollbackTrans" })
+                AddMember("TADOConnection", m, null);
+            AddMember("TADOConnection", "Execute", "Integer");
+            AddMember("TParameters", "Count", "Integer");
+            AddMember("TParameters", "ParamByName", "TParameter");
+            AddMember("TParameters", "FindParam", "TParameter");
+            AddMember("TParameters", "Clear", null);
+            AddMember("TParameter", "Name", "string");
+            AddMember("TParameter", "Value", null);
+            AddMember("TParameter", "DataType", "TFieldType");
+            AddMember("TDataSource", "DataSet", "TDataSet");
+            AddMember("TDataSource", "Enabled", "Boolean");
+            AddMember("TDataSource", "AutoEdit", "Boolean");
+            AddMember("TDataSource", "OnDataChange", null);
+            AddMember("TDataSource", "OnStateChange", null);
+            AddMember("TDataSource", "OnUpdateData", null);
+            AddMember("TADOCommand", "Connection", "TADOConnection");
+            AddMember("TADOCommand", "ConnectionString", "string");
+            AddMember("TADOCommand", "CommandText", "string");
+            AddMember("TADOCommand", "Parameters", "TParameters");
+            AddMember("TADOCommand", "Execute", "Integer");
+            // Delphi DB enum members are unqualified in source
+            // (ftString, dsBrowse); qualify them like unit enums.
+            foreach (string ft in new[] { "ftUnknown", "ftString",
+                    "ftSmallint", "ftInteger", "ftWord", "ftBoolean",
+                    "ftFloat", "ftCurrency", "ftBCD", "ftDate",
+                    "ftTime", "ftDateTime", "ftBytes", "ftVarBytes",
+                    "ftAutoInc", "ftBlob", "ftMemo", "ftGraphic",
+                    "ftFmtMemo", "ftFixedChar", "ftWideString",
+                    "ftLargeint", "ftVariant", "ftGuid" })
+                _enumMembers[ft] = "TFieldType";
+            foreach (string dsState in new[] { "dsInactive",
+                    "dsBrowse", "dsEdit", "dsInsert", "dsSetKey",
+                    "dsCalcFields", "dsFilter" })
+                _enumMembers[dsState] = "TDataSetState";
+
             foreach (EnumDecl enumDecl in unit.Enums)
                 foreach (EnumMemberDecl member in enumDecl.Members)
                     _enumMembers[member.Name] = enumDecl.Name;
@@ -257,6 +367,7 @@ namespace MuseDelphi.Compiler.Core
             sb.AppendLine("using MuseDelphi.Runtime;");
             sb.AppendLine("using MuseDelphi.Vcl;");
             sb.AppendLine("using MuseDelphi.Indy;");
+            sb.AppendLine("using MuseDelphi.Db;");
             sb.AppendLine("using static MuseDelphi.Runtime.SysUtils;");
             // Delphi units expose globals unqualified; using static on the
             // generated static class of each used unit approximates that.
@@ -834,6 +945,13 @@ namespace MuseDelphi.Compiler.Core
                 case "TIdPOP3":
                 case "TIdMessage":
                 case "TIdSSLIOHandlerSocketOpenSSL":
+                case "TClientDataSet":
+                case "TADOConnection":
+                case "TADOQuery":
+                case "TADOTable":
+                case "TADODataSet":
+                case "TADOCommand":
+                case "TDataSource":
                     return true;
                 default:
                     return false;

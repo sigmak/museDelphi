@@ -1098,6 +1098,153 @@ namespace MuseDelphi.Conformance
                 indyWith.Contains(".DefaultPort = 19777;") &&
                 indyWith.Contains(".Active = true;"));
 
+            // DB: TClientDataSet schema + append/post.
+            string dbClient = Transpile(
+                "program T;\n" +
+                "var DS: TClientDataSet;\n" +
+                "begin\n" +
+                "  DS := TClientDataSet.Create(nil);\n" +
+                "  DS.FieldDefs.Add('Name', ftString, 50);\n" +
+                "  DS.FieldDefs.Add('Age', ftInteger);\n" +
+                "  DS.CreateDataSet;\n" +
+                "  DS.Append;\n" +
+                "  DS.FieldByName('Name').AsString := 'raven';\n" +
+                "  DS.FieldByName('Age').AsInteger := 30;\n" +
+                "  DS.Post;\n" +
+                "end.\n");
+            Check("db: clientdataset create/fielddefs",
+                dbClient.Contains("new TClientDataSet()") &&
+                dbClient.Contains(
+                    "DS.FieldDefs.Add(\"Name\", TFieldType.ftString, 50);") &&
+                dbClient.Contains("DS.CreateDataSet();"));
+            Check("db: append/fieldbyname/post",
+                dbClient.Contains("DS.Append();") &&
+                dbClient.Contains(
+                    "DS.FieldByName(\"Name\").AsString = \"raven\";") &&
+                dbClient.Contains(
+                    "DS.FieldByName(\"Age\").AsInteger = 30;") &&
+                dbClient.Contains("DS.Post();"));
+
+            // DB: navigation, Eof loop, Locate, Edit/Delete.
+            string dbNav = Transpile(
+                "program T;\n" +
+                "var DS: TClientDataSet; n: Integer;\n" +
+                "begin\n" +
+                "  DS.First;\n" +
+                "  while not DS.Eof do\n" +
+                "  begin\n" +
+                "    n := DS.FieldByName('Age').AsInteger;\n" +
+                "    DS.Next;\n" +
+                "  end;\n" +
+                "  if DS.Locate('Name', 'muse') then\n" +
+                "  begin\n" +
+                "    DS.Edit;\n" +
+                "    DS.FieldByName('Age').AsInteger := 11;\n" +
+                "    DS.Post;\n" +
+                "  end;\n" +
+                "  n := DS.RecordCount;\n" +
+                "  DS.Delete;\n" +
+                "end.\n");
+            Check("db: first/eof/next navigation",
+                dbNav.Contains("DS.First();") &&
+                dbNav.Contains("while ((!DS.Eof))") &&
+                dbNav.Contains("DS.Next();"));
+            Check("db: locate/edit/post/delete",
+                dbNav.Contains("DS.Locate(\"Name\", \"muse\")") &&
+                dbNav.Contains("DS.Edit();") &&
+                dbNav.Contains("DS.Delete();") &&
+                dbNav.Contains("n = DS.RecordCount;"));
+
+            // DB: filter, state enum, fields collection.
+            string dbFilter = Transpile(
+                "program T;\n" +
+                "var DS: TClientDataSet; s: string;\n" +
+                "begin\n" +
+                "  DS.Filter := 'Age >= 20';\n" +
+                "  DS.Filtered := True;\n" +
+                "  if DS.State = dsBrowse then\n" +
+                "    s := DS.Fields[0].AsString;\n" +
+                "  DS.DisableControls;\n" +
+                "  DS.EnableControls;\n" +
+                "end.\n");
+            Check("db: filter/filtered",
+                dbFilter.Contains("DS.Filter = \"Age >= 20\";") &&
+                dbFilter.Contains("DS.Filtered = true;"));
+            Check("db: state enum and fields index",
+                dbFilter.Contains(
+                    "(DS.State == TDataSetState.dsBrowse)") &&
+                dbFilter.Contains("s = DS.Fields[0].AsString;") &&
+                dbFilter.Contains("DS.DisableControls();"));
+
+            // DB: ADO connection/query/parameters.
+            string dbAdo = Transpile(
+                "program T;\n" +
+                "var Conn: TADOConnection; Q: TADOQuery; n: Integer;\n" +
+                "begin\n" +
+                "  Conn := TADOConnection.Create(nil);\n" +
+                "  Conn.ConnectionString := 'Provider=SQLOLEDB;Data Source=db';\n" +
+                "  Conn.Connected := True;\n" +
+                "  Q := TADOQuery.Create(nil);\n" +
+                "  Q.Connection := Conn;\n" +
+                "  Q.SQL.Add('SELECT * FROM Users WHERE Id = :Id');\n" +
+                "  Q.Parameters.ParamByName('Id').Value := 3;\n" +
+                "  Q.Open;\n" +
+                "  n := Q.RecordCount;\n" +
+                "  Q.Close;\n" +
+                "end.\n");
+            Check("db: ado connection string/connected",
+                dbAdo.Contains("new TADOConnection()") &&
+                dbAdo.Contains("Conn.ConnectionString = ") &&
+                dbAdo.Contains("Conn.Connected = true;"));
+            Check("db: ado query sql/param/open",
+                dbAdo.Contains("Q.Connection = Conn;") &&
+                dbAdo.Contains("Q.SQL.Add(") &&
+                dbAdo.Contains(
+                    "Q.Parameters.ParamByName(\"Id\").Value = 3;") &&
+                dbAdo.Contains("Q.Open();"));
+
+            // DB: ADO table, ExecSQL, data source.
+            string dbTable = Transpile(
+                "program T;\n" +
+                "var Tbl: TADOTable; Src: TDataSource; n: Integer;\n" +
+                "begin\n" +
+                "  Tbl := TADOTable.Create(nil);\n" +
+                "  Tbl.TableName := 'Users';\n" +
+                "  Tbl.Active := True;\n" +
+                "  Src := TDataSource.Create(nil);\n" +
+                "  Src.DataSet := Tbl;\n" +
+                "  n := Tbl.ExecSQL;\n" +
+                "end.\n");
+            Check("db: ado table active/tablename",
+                dbTable.Contains("Tbl.TableName = \"Users\";") &&
+                dbTable.Contains("Tbl.Active = true;"));
+            Check("db: datasource dataset and execsql",
+                dbTable.Contains("Src.DataSet = Tbl;") &&
+                dbTable.Contains("n = Tbl.ExecSQL();"));
+
+            // DB: with-statement member qualification.
+            string dbWith = Transpile(
+                "program T;\n" +
+                "var DS: TClientDataSet;\n" +
+                "begin\n" +
+                "  with DS do\n" +
+                "  begin\n" +
+                "    Append;\n" +
+                "    FieldByName('Name').AsString := 'x';\n" +
+                "    Post;\n" +
+                "    First;\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("db: with dataset members qualified",
+                dbWith.Contains(".Append();") &&
+                dbWith.Contains(".FieldByName(\"Name\").AsString") &&
+                dbWith.Contains(".Post();") &&
+                dbWith.Contains(".First();"));
+
+            // DB: generated code references the Db library.
+            Check("db: using MuseDelphi.Db",
+                dbWith.Contains("using MuseDelphi.Db;"));
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));

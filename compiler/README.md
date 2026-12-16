@@ -25,6 +25,10 @@ src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
 src/MuseDelphi.Indy/          Indy 호환 부분집합 (TIdTCPClient/Server,
                               TIdHTTP Get/Post, TIdFTP, TIdSMTP +
                               TIdMessage, TIdPOP3, SSL IOHandler 자리)
+src/MuseDelphi.Db/            DB 호환 부분집합 (TDataSet 코어,
+                              TClientDataSet 인메모리, TDataSource,
+                              TADOConnection/Query/Table/DataSet;
+                              실제 프로바이더는 NuGet + 등록 훅)
 src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
                               + DprModel(.dpr 파싱) + DfmModel(텍스트/바이너리 DFM
                               파싱/직렬화) + WinFormsCodeGen(DFM ->
@@ -52,7 +56,7 @@ dotnet src/musedelphic/bin/Release/net10.0/musedelphic.dll samples/Hello/Hello.d
 dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll
 ```
 
-생성된 .csproj는 MuseDelphi.Runtime/Vcl/Indy 프로젝트를 절대 경로로
+생성된 .csproj는 MuseDelphi.Runtime/Vcl/Indy/Db 프로젝트를 절대 경로로
 참조한다(뼈대 단계의 단순화). 이식 가능한 참조 방식은 로드맵에서 정한다.
 
 ## 파서/코드생성 지원 범위 (뼈대)
@@ -119,7 +123,8 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   오버로드는 깨질 수 있다. Char 리터럴은 문자열로 생성되고,
   문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준
   no-op으로, Create의 Owner 인자는 버리고 생성한다
-- VCL 컨트롤 27종 외 전부(그리드, 트리뷰, 리스트뷰 등), DB,
+- VCL 컨트롤 27종 외 전부(그리드, 트리뷰, 리스트뷰 등), DB 컨트롤
+  (DBGrid 등)과 BDE, ADO 편집 반영(UpdateBatch),
   3rd party shim, Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
   MIME 첨부, FTP 액티브 모드 등). TImage.Picture/Glyph 등
   바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석

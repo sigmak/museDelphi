@@ -11,7 +11,7 @@ namespace MuseDelphi.Compiler.Core
         public bool EmitCs;
 
         /// <summary>
-        /// Directory containing MuseDelphi.Runtime/Vcl/Indy project
+        /// Directory containing MuseDelphi.Runtime/Vcl/Indy/Db project
         /// folders (compiler/src). Generated .csproj references them by
         /// absolute path; a portable reference scheme is future work.
         /// </summary>
@@ -158,7 +158,8 @@ namespace MuseDelphi.Compiler.Core
             {
                 sb.AppendLine("  <ItemGroup>");
                 foreach (string lib in new[]
-                    { "MuseDelphi.Runtime", "MuseDelphi.Vcl", "MuseDelphi.Indy" })
+                    { "MuseDelphi.Runtime", "MuseDelphi.Vcl",
+                      "MuseDelphi.Indy", "MuseDelphi.Db" })
                 {
                     string path = Path.Combine(options.LibraryDirectory,
                         lib, lib + ".csproj");
