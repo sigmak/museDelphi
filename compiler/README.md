@@ -57,7 +57,11 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   `TForm1.Button1Click` 형태 구현)
 - 문장: begin/end, 대입, if/then/else, while, for to/downto,
   repeat/until, 프로시저 호출, WriteLn/ReadLn, Exit/Break/Continue,
-  Inc/Dec
+  Inc/Dec, try/except(on E: 타입 do/else 포함)/finally, raise
+  (재던지기, Exception.Create('msg')), case(쉼표 라벨, 범위 라벨,
+  else) -> switch
+- 열거형 타입 선언(type TDay = (dMon, ...); 명시적 서수값 포함) ->
+  C# enum, 멤버 참조 자동 한정(dMon -> TDay.dMon), Ord(x) -> (int)x
 - 식: 정수/실수/문자열/True/False/nil 리터럴, 식별자, 멤버 접근,
   호출, 인덱스, 단항 -/not, 이항 + - * / div mod and or xor
   = <> < > <= >=, 괄호, 문자열 연결
@@ -70,9 +74,12 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 
 미구현 (대표 항목):
 - 바이너리 DFM(TPF0) 파싱 — 명확한 오류를 낸다
-- 프로퍼티 선언, 레코드, 집합(set), 열거형, 인터페이스, 제네릭,
-  with 문, try/except/finally, case 문, 배열 타입, 포인터/메모리,
+- 프로퍼티 선언, 레코드, 집합(set), 인터페이스, 제네릭,
+  with 문, 배열 타입, 포인터/메모리,
   asm 블록, Variant, 메서드 포인터 일반형
+- 열거형은 유닛 단위 선언만(프로시저 지역 type, 다른 유닛의 열거
+  멤버 한정 미지원). case 안의 Break는 C# switch를 빠져나가므로
+  루프 안 case에서 Delphi와 의미가 다를 수 있다
 - 의미 분석/타입 검사 없음: 이름 풀이는 단순 매핑이라, 동명 심볼이나
   오버로드는 깨질 수 있다. Char 리터럴은 문자열로 생성되고,
   문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준

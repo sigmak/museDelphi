@@ -14,8 +14,9 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
 
 ## 2단계: 언어/VCL 완성
 
-- try/except/finally, case, with, 레코드, 집합, 열거형, 프로퍼티,
-  배열, 인터페이스, Variant 부분 지원
+- [x] try/except/finally, raise, case, 열거형 (2026-12-16 구현,
+  Windows 빌드/적합성 확인 대기)
+- with, 레코드, 집합, 프로퍼티, 배열, 인터페이스, Variant 부분 지원
 - 바이너리 DFM 파싱, 폼 상속/프레임/데이터 모듈
 - VCL 컨트롤 확장 (메뉴, 다이얼로그, 그리드, PageControl 등)
 - Indy 확장 (TCP 서버, FTP, SMTP/POP3, SSL)

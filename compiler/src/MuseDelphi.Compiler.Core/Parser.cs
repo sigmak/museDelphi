@@ -301,11 +301,24 @@ namespace MuseDelphi.Compiler.Core
                 }
                 else if (MatchSymbol("("))
                 {
-                    // Enumeration: skip members, map to int for now.
-                    while (!IsSymbol(")") && Peek.Kind != TokenKind.Eof) Next();
+                    // Enumeration: TDay = (dMon, dTue = 5, dWed);
+                    var enumDecl = new EnumDecl { Name = name };
+                    while (!IsSymbol(")") && Peek.Kind != TokenKind.Eof)
+                    {
+                        var member = new EnumMemberDecl { Name = ExpectIdent() };
+                        if (MatchSymbol("="))
+                        {
+                            string sign = MatchSymbol("-") ? "-" : "";
+                            if (Peek.Kind != TokenKind.Number)
+                                throw Error("expected ordinal value in enumeration");
+                            member.Value = sign + Next().Text;
+                        }
+                        enumDecl.Members.Add(member);
+                        if (!MatchSymbol(",")) break;
+                    }
                     ExpectSymbol(")");
                     ExpectSymbol(";");
-                    unit.Aliases.Add(new TypeAliasDecl { Name = name, TargetType = "Integer" });
+                    unit.Enums.Add(enumDecl);
                 }
                 else
                 {
@@ -481,7 +494,8 @@ namespace MuseDelphi.Compiler.Core
         {
             var list = new List<Stmt>();
             while (!IsKeyword("end") && !IsKeyword("until") &&
-                   !IsKeyword("else") && Peek.Kind != TokenKind.Eof)
+                   !IsKeyword("else") && !IsKeyword("except") &&
+                   !IsKeyword("finally") && Peek.Kind != TokenKind.Eof)
             {
                 if (MatchSymbol(";")) continue;
                 list.Add(ParseStmt());
@@ -538,8 +552,22 @@ namespace MuseDelphi.Compiler.Core
                 stmt.Condition = ParseExpr();
                 return stmt;
             }
-            if (IsKeyword("case") || IsKeyword("try") || IsKeyword("with"))
-                throw Error("'" + Peek.Text + "' statement is not supported yet");
+            if (MatchKeyword("try"))
+                return ParseTryStmt();
+            if (MatchKeyword("case"))
+                return ParseCaseStmt();
+            if (MatchKeyword("raise"))
+            {
+                var raise = new RaiseStmt();
+                // raise; rethrows; anything else is the exception expr.
+                if (!IsSymbol(";") && !IsKeyword("end") &&
+                    !IsKeyword("else") && !IsKeyword("except") &&
+                    !IsKeyword("finally") && !IsKeyword("until"))
+                    raise.Value = ParseExpr();
+                return raise;
+            }
+            if (IsKeyword("with"))
+                throw Error("'with' statement is not supported yet");
 
             Expr expr = ParseExpr();
             if (MatchSymbol(":="))
@@ -550,6 +578,85 @@ namespace MuseDelphi.Compiler.Core
                 return assign;
             }
             return new CallStmt { Call = expr };
+        }
+
+        private TryStmt ParseTryStmt()
+        {
+            var stmt = new TryStmt();
+            stmt.Body = ParseStmtList();
+            if (MatchKeyword("finally"))
+            {
+                stmt.FinallyBody = ParseStmtList();
+                ExpectKeyword("end");
+                return stmt;
+            }
+            ExpectKeyword("except");
+            if (IsKeyword("on"))
+            {
+                while (MatchKeyword("on"))
+                {
+                    var handler = new ExceptHandler();
+                    string first = ExpectIdent();
+                    if (MatchSymbol(":"))
+                    {
+                        handler.VarName = first;
+                        handler.TypeName = ParseTypeName();
+                    }
+                    else
+                    {
+                        handler.TypeName = first;
+                        while (MatchSymbol("."))
+                            handler.TypeName += "." + ExpectIdent();
+                    }
+                    ExpectKeyword("do");
+                    handler.Body = ParseStmt();
+                    stmt.Handlers.Add(handler);
+                    MatchSymbol(";");
+                }
+                if (MatchKeyword("else"))
+                    stmt.ElseBody = ParseStmtList();
+            }
+            else
+            {
+                // Plain except body: catch-all.
+                stmt.ElseBody = ParseStmtList();
+            }
+            ExpectKeyword("end");
+            return stmt;
+        }
+
+        private CaseStmt ParseCaseStmt()
+        {
+            var stmt = new CaseStmt();
+            stmt.Selector = ParseExpr();
+            ExpectKeyword("of");
+            while (!IsKeyword("end") && !IsKeyword("else") &&
+                   Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchSymbol(";")) continue;
+                var branch = new CaseBranch();
+                branch.Labels.Add(ParseCaseLabel());
+                while (MatchSymbol(","))
+                    branch.Labels.Add(ParseCaseLabel());
+                ExpectSymbol(":");
+                branch.Body = IsSymbol(";")
+                    ? (Stmt)new BlockStmt()
+                    : ParseStmt();
+                stmt.Branches.Add(branch);
+                MatchSymbol(";");
+            }
+            if (MatchKeyword("else"))
+                stmt.ElseBody = ParseStmtList();
+            ExpectKeyword("end");
+            return stmt;
+        }
+
+        private CaseLabel ParseCaseLabel()
+        {
+            var label = new CaseLabel { Low = ParseUnary() };
+            if (MatchSymbol(".."))
+                label.High = ParseUnary();
+            return label;
         }
 
         // ---- Expressions ----

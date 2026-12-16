@@ -63,6 +63,18 @@ namespace MuseDelphi.Compiler.Core
         public string TargetType = "";
     }
 
+    public class EnumMemberDecl
+    {
+        public string Name = "";
+        public string Value; // explicit ordinal text, may be null
+    }
+
+    public class EnumDecl
+    {
+        public string Name = "";
+        public List<EnumMemberDecl> Members = new List<EnumMemberDecl>();
+    }
+
     public class UnitNode
     {
         public string Name = "";
@@ -73,6 +85,7 @@ namespace MuseDelphi.Compiler.Core
         public List<ConstDecl> Consts = new List<ConstDecl>();
         public List<ClassDecl> Classes = new List<ClassDecl>();
         public List<TypeAliasDecl> Aliases = new List<TypeAliasDecl>();
+        public List<EnumDecl> Enums = new List<EnumDecl>();
         public List<ProcDecl> Procs = new List<ProcDecl>();
         public List<Stmt> MainBody; // program begin..end, may be null
     }
@@ -123,6 +136,47 @@ namespace MuseDelphi.Compiler.Core
     {
         public List<Stmt> Body = new List<Stmt>();
         public Expr Condition;
+    }
+
+    public class ExceptHandler
+    {
+        public string VarName; // may be null: on Exception do ...
+        public string TypeName = "";
+        public Stmt Body;
+    }
+
+    public class TryStmt : Stmt
+    {
+        public List<Stmt> Body = new List<Stmt>();
+        public List<ExceptHandler> Handlers = new List<ExceptHandler>();
+        // Plain except body, or the else part after on-handlers.
+        // Null when absent; generates catch (System.Exception).
+        public List<Stmt> ElseBody;
+        public List<Stmt> FinallyBody; // null for try..except
+    }
+
+    public class RaiseStmt : Stmt
+    {
+        public Expr Value; // null = raise; (rethrow)
+    }
+
+    public class CaseLabel
+    {
+        public Expr Low;
+        public Expr High; // null = single label, otherwise Low..High
+    }
+
+    public class CaseBranch
+    {
+        public List<CaseLabel> Labels = new List<CaseLabel>();
+        public Stmt Body;
+    }
+
+    public class CaseStmt : Stmt
+    {
+        public Expr Selector;
+        public List<CaseBranch> Branches = new List<CaseBranch>();
+        public List<Stmt> ElseBody; // may be null
     }
 
     // ---- Expressions ----

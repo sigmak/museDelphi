@@ -169,6 +169,99 @@ namespace MuseDelphi.Conformance
                 app.Contains("Application.Run();"));
             Check("app: using static unit", app.Contains("using static Unit1;"));
 
+            // try/except with on-handler, else, raise
+            string tryExcept = Transpile(
+                "program T;\n" +
+                "var x: Integer;\n" +
+                "begin\n" +
+                "  try\n" +
+                "    x := StrToInt('abc');\n" +
+                "  except\n" +
+                "    on E: EConvertError do WriteLn(E.Message);\n" +
+                "  else\n" +
+                "    raise;\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("try: except on handler",
+                tryExcept.Contains("catch (MuseDelphi.Runtime.EConvertError E)"));
+            Check("try: handler body", tryExcept.Contains("Console.WriteLine(E.Message);"));
+            Check("try: except else catch-all",
+                tryExcept.Contains("catch (System.Exception)"));
+            Check("raise: rethrow", tryExcept.Contains("throw;"));
+
+            // try/finally and raise with message
+            string tryFinally = Transpile(
+                "program T;\n" +
+                "begin\n" +
+                "  try\n" +
+                "    raise Exception.Create('boom');\n" +
+                "  finally\n" +
+                "    WriteLn('done');\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("try: finally", tryFinally.Contains("finally"));
+            Check("raise: Exception.Create message",
+                tryFinally.Contains(
+                    "throw new MuseDelphi.Runtime.Exception(\"boom\");"));
+
+            // Plain except body is a catch-all
+            string tryPlain = Transpile(
+                "program T;\n" +
+                "begin\n" +
+                "  try WriteLn('x');\n" +
+                "  except WriteLn('failed');\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("try: plain except catch-all",
+                tryPlain.Contains("catch (System.Exception)") &&
+                tryPlain.Contains("Console.WriteLine(\"failed\");"));
+
+            // case with comma labels, range, else
+            string caseStmt = Transpile(
+                "program T;\n" +
+                "var x: Integer; s: string;\n" +
+                "begin\n" +
+                "  case x of\n" +
+                "    0: s := 'zero';\n" +
+                "    1, 2: s := 'small';\n" +
+                "    3..5: s := 'mid';\n" +
+                "  else\n" +
+                "    s := 'big';\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("case: switch", caseStmt.Contains("switch (x)"));
+            Check("case: comma labels",
+                caseStmt.Contains("case 1:") && caseStmt.Contains("case 2:"));
+            Check("case: range expanded",
+                caseStmt.Contains("case 3:") && caseStmt.Contains("case 4:") &&
+                caseStmt.Contains("case 5:"));
+            Check("case: else default", caseStmt.Contains("default:"));
+
+            // Enumeration type, member qualification, Ord, case range
+            string enumCode = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TDay = (dMon, dTue, dWed, dThu, dFri);\n" +
+                "var day: TDay; n: Integer;\n" +
+                "begin\n" +
+                "  day := dWed;\n" +
+                "  if day = dWed then n := Ord(day);\n" +
+                "  case day of\n" +
+                "    dMon..dFri: WriteLn('weekday');\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("enum: declaration",
+                enumCode.Contains("public enum TDay") &&
+                enumCode.Contains("dMon,"));
+            Check("enum: member qualified",
+                enumCode.Contains("day = TDay.dWed;") &&
+                enumCode.Contains("(day == TDay.dWed)"));
+            Check("enum: Ord cast",
+                enumCode.Contains("n = ((int)(day));"));
+            Check("enum: case range when-pattern",
+                enumCode.Contains("when _case0_0 >= TDay.dMon && " +
+                    "_case0_0 <= TDay.dFri"));
+
             // Encoding: CP949 bytes for a Korean word, UTF-8 BOM
             string korean = SourceText.Decode(new byte[] { 0xC7, 0xD1, 0xB1, 0xB9 });
             Check("encoding: CP949", korean.Length == 2 && korean[0] == '\uD55C');
