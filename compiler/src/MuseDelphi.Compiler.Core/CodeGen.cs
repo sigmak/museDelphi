@@ -52,6 +52,16 @@ namespace MuseDelphi.Compiler.Core
         private static string _currentClassName;
         private static int _withCounter;
 
+        // Known parameterless methods of the compatibility types.
+        // Delphi allows calling them without parentheses even in an
+        // expression (s := Client.ReadLn), so ExprCode adds ().
+        private static readonly HashSet<string> ParameterlessMethods =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "ReadLn", "ReadChar", "CheckMessages", "Execute",
+                "ShowModal"
+            };
+
         private static readonly HashSet<string> BuiltinNames =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -157,10 +167,84 @@ namespace MuseDelphi.Compiler.Core
             }
             AddMember("TForm", "Close", null);
             AddMember("TForm", "ShowModal", "Integer");
+            // Indy compatibility types (MuseDelphi.Indy).
             foreach (string m in new[] { "Connect", "Disconnect",
-                    "WriteLn", "ReadLn" })
+                    "WriteLn", "Write" })
                 AddMember("TIdTCPClient", m, null);
+            AddMember("TIdTCPClient", "ReadLn", "string");
+            AddMember("TIdTCPClient", "ReadString", "string");
+            AddMember("TIdTCPClient", "ReadChar", null);
+            AddMember("TIdTCPClient", "Host", "string");
+            AddMember("TIdTCPClient", "Port", "Integer");
+            AddMember("TIdTCPClient", "ConnectTimeout", "Integer");
+            AddMember("TIdTCPClient", "ReadTimeout", "Integer");
+            AddMember("TIdTCPClient", "Connected", "Boolean");
+            AddMember("TIdTCPClient", "IOHandler", "TIdIOHandler");
+            AddMember("TIdTCPServer", "DefaultPort", "Integer");
+            AddMember("TIdTCPServer", "Active", "Boolean");
+            foreach (string m in new[] { "OnExecute", "OnConnect",
+                    "OnDisconnect" })
+                AddMember("TIdTCPServer", m, null);
+            foreach (string ctx in new[] { "TIdContext", "TIdPeerThread" })
+                AddMember(ctx, "Connection", "TIdTCPConnection");
+            foreach (string m in new[] { "WriteLn", "Write",
+                    "Disconnect" })
+                AddMember("TIdTCPConnection", m, null);
+            AddMember("TIdTCPConnection", "ReadLn", "string");
+            AddMember("TIdTCPConnection", "ReadString", "string");
+            AddMember("TIdTCPConnection", "ReadChar", null);
+            AddMember("TIdTCPConnection", "Connected", "Boolean");
+            AddMember("TIdTCPConnection", "IOHandler", "TIdIOHandler");
+            AddMember("TIdIOHandler", "ReadLn", "string");
+            AddMember("TIdIOHandler", "WriteLn", null);
+            AddMember("TIdIOHandler", "Write", null);
+            AddMember("TIdSSLIOHandlerSocketOpenSSL", "UseTLS", "Boolean");
+            AddMember("TIdSSLIOHandlerSocketOpenSSL", "Host", "string");
             AddMember("TIdHTTP", "Get", "string");
+            AddMember("TIdHTTP", "Post", "string");
+            AddMember("TIdHTTP", "Request", "TIdHTTPRequest");
+            AddMember("TIdHTTP", "ResponseCode", "Integer");
+            AddMember("TIdHTTP", "HandleRedirects", "Boolean");
+            foreach (string m in new[] { "UserAgent", "Referer",
+                    "ContentType", "Accept" })
+                AddMember("TIdHTTPRequest", m, "string");
+            foreach (string client in new[] { "TIdFTP", "TIdSMTP",
+                    "TIdPOP3" })
+            {
+                AddMember(client, "Host", "string");
+                AddMember(client, "Port", "Integer");
+                AddMember(client, "Username", "string");
+                AddMember(client, "Password", "string");
+                AddMember(client, "ConnectTimeout", "Integer");
+                AddMember(client, "ReadTimeout", "Integer");
+                AddMember(client, "Connected", "Boolean");
+                AddMember(client, "IOHandler", "TIdIOHandler");
+                AddMember(client, "Connect", null);
+                AddMember(client, "Disconnect", null);
+            }
+            foreach (string m in new[] { "List", "Get", "Put",
+                    "ChangeDir", "MakeDir", "Delete" })
+                AddMember("TIdFTP", m, null);
+            AddMember("TIdSMTP", "Send", null);
+            AddMember("TIdPOP3", "CheckMessages", "Integer");
+            AddMember("TIdPOP3", "Retrieve", null);
+            AddMember("TIdPOP3", "Delete", null);
+            AddMember("TIdMessage", "From", "TIdEmailAddressItem");
+            AddMember("TIdMessage", "Recipients", "TIdEmailAddressList");
+            AddMember("TIdMessage", "CCList", "TIdEmailAddressList");
+            AddMember("TIdMessage", "BCCList", "TIdEmailAddressList");
+            AddMember("TIdMessage", "Subject", "string");
+            AddMember("TIdMessage", "Body", "TStringList");
+            AddMember("TIdMessage", "ContentType", "string");
+            AddMember("TIdMessage", "Clear", null);
+            foreach (string m in new[] { "Name", "Address", "Text" })
+                AddMember("TIdEmailAddressItem", m, "string");
+            AddMember("TIdEmailAddressList", "EMailAddresses", "string");
+            AddMember("TIdEmailAddressList", "Count", "Integer");
+            AddMember("TIdEmailAddressList", "Text", "string");
+            foreach (string m in new[] { "Add", "Delete", "Clear",
+                    "IndexOf" })
+                AddMember("TIdEmailAddressList", m, null);
 
             foreach (EnumDecl enumDecl in unit.Enums)
                 foreach (EnumMemberDecl member in enumDecl.Members)
@@ -743,7 +827,13 @@ namespace MuseDelphi.Compiler.Core
             {
                 case "TStringList":
                 case "TIdTCPClient":
+                case "TIdTCPServer":
                 case "TIdHTTP":
+                case "TIdFTP":
+                case "TIdSMTP":
+                case "TIdPOP3":
+                case "TIdMessage":
+                case "TIdSSLIOHandlerSocketOpenSSL":
                     return true;
                 default:
                     return false;
@@ -1149,9 +1239,13 @@ namespace MuseDelphi.Compiler.Core
                 string.Equals(memberOnly.Name, "Free", StringComparison.OrdinalIgnoreCase))
                 return "/* " + ExprCode(memberOnly.Target, currentProc) + ".Free() */";
             if (memberOnly != null)
+            {
                 // Parameterless call without parentheses, e.g.
                 // Application.Initialize; / Application.Run;
-                return ExprCode(memberOnly, currentProc) + "()";
+                // (ExprCode already adds () for known methods.)
+                string code = ExprCode(memberOnly, currentProc);
+                return code.EndsWith("()") ? code : code + "()";
+            }
             if (ident != null)
             {
                 switch (ident.Name.ToLowerInvariant())
@@ -1251,7 +1345,11 @@ namespace MuseDelphi.Compiler.Core
                 string enumType;
                 if (_enumMembers.TryGetValue(ident.Name, out enumType))
                     return enumType + "." + ident.Name;
-                return QualifyWithName(ident.Name, currentProc);
+                string qualified = QualifyWithName(ident.Name, currentProc);
+                if (qualified.IndexOf('.') >= 0 &&
+                    ParameterlessMethods.Contains(ident.Name))
+                    return qualified + "()";
+                return qualified;
             }
             var member = expr as MemberExpr;
             if (member != null)
@@ -1262,7 +1360,11 @@ namespace MuseDelphi.Compiler.Core
                     string.Equals(member.Name, "Create",
                         StringComparison.OrdinalIgnoreCase))
                     return "new " + MapType(createTarget.Name) + "()";
-                return ExprCode(member.Target, currentProc) + "." + member.Name;
+                string memberCode = ExprCode(member.Target, currentProc) +
+                    "." + member.Name;
+                if (ParameterlessMethods.Contains(member.Name))
+                    memberCode += "()";
+                return memberCode;
             }
             var call = expr as CallExpr;
             if (call != null)

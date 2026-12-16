@@ -22,7 +22,9 @@ src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
                               TTimer/TMainMenu/TMenuItem/TPopupMenu/
                               TOpenDialog/TSaveDialog, Caption,
                               TNotifyEvent/OnClick, Application)
-src/MuseDelphi.Indy/          Indy 호환 최소 (TIdTCPClient, TIdHTTP)
+src/MuseDelphi.Indy/          Indy 호환 부분집합 (TIdTCPClient/Server,
+                              TIdHTTP Get/Post, TIdFTP, TIdSMTP +
+                              TIdMessage, TIdPOP3, SSL IOHandler 자리)
 src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
                               + DprModel(.dpr 파싱) + DfmModel(텍스트/바이너리 DFM
                               파싱/직렬화) + WinFormsCodeGen(DFM ->
@@ -118,7 +120,8 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준
   no-op으로, Create의 Owner 인자는 버리고 생성한다
 - VCL 컨트롤 27종 외 전부(그리드, 트리뷰, 리스트뷰 등), DB,
-  3rd party shim, Indy의 TCP/HTTP 외 전부. TImage.Picture/Glyph 등
+  3rd party shim, Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
+  MIME 첨부, FTP 액티브 모드 등). TImage.Picture/Glyph 등
   바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석
 - .NET 하이브리드 문법 (uses System.* 등) — 설계만 있고 미구현
 - Roslyn 직접 컴파일/배포 형태 — 생성 .csproj를 dotnet build로 빌드하는

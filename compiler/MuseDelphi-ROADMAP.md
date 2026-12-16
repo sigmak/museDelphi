@@ -29,7 +29,14 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   TPageControl/TTabSheet/TTimer/TMainMenu/TMenuItem/TPopupMenu/
   TOpenDialog/TSaveDialog (기존 7종 포함 27종), Items.Strings,
   메뉴 트리, 비시각 컴포넌트 처리. 그리드/트리뷰/리스트뷰는 다음
-- Indy 확장 (TCP 서버, FTP, SMTP/POP3, SSL)
+- Indy 확장 (2026-12-17 구현, Windows 확인 대기):
+  TIdTCPClient 확장(타임아웃/IOHandler/ReadString/ReadChar),
+  TIdTCPServer(연결당 스레드, OnExecute/OnConnect/OnDisconnect,
+  TIdContext/TIdPeerThread 양쪽 핸들러), TIdHTTP Get/Post +
+  Request/ResponseCode, TIdFTP(패시브, TcpClient 직접 구현
+  USER/PASS/PASV/LIST/RETR/STOR/CWD), TIdSMTP + TIdMessage,
+  TIdPOP3(STAT/RETR/DELE), SSL IOHandler 자리(SslStream,
+  implicit TLS). 샘플 examples/04-Indy (루프백 에코)
 - DB (ADO.NET 기반 TDataSet 호환)
 - 3rd party shim 프레임워크 + 첫 팩 1종
 - .NET 하이브리드 문법 (uses System.*, DotNet.Call 대응)

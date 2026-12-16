@@ -894,6 +894,210 @@ namespace MuseDelphi.Conformance
                 "musedelphic", "C:\\proj\\App.dpr", "out");
             Check("ide: build command", cmd.Contains("App.dpr") && cmd.Contains("--emit-cs"));
 
+            // Indy: TCP client (parenthesis-less ReadLn in an
+            // expression must gain ()), timeouts, Connected.
+            string indyClient = Transpile(
+                "program T;\n" +
+                "var Client: TIdTCPClient; s: string;\n" +
+                "begin\n" +
+                "  Client := TIdTCPClient.Create(nil);\n" +
+                "  Client.Host := '127.0.0.1';\n" +
+                "  Client.Port := 19777;\n" +
+                "  Client.ConnectTimeout := 3000;\n" +
+                "  Client.ReadTimeout := 3000;\n" +
+                "  Client.Connect;\n" +
+                "  if Client.Connected then\n" +
+                "  begin\n" +
+                "    Client.WriteLn('hello');\n" +
+                "    s := Client.ReadLn;\n" +
+                "  end;\n" +
+                "  Client.Disconnect;\n" +
+                "end.\n");
+            Check("indy: tcp client create/host/port",
+                indyClient.Contains("new TIdTCPClient()") &&
+                indyClient.Contains("Client.Host = \"127.0.0.1\";") &&
+                indyClient.Contains("Client.Port = 19777;"));
+            Check("indy: tcp client timeouts/connected",
+                indyClient.Contains("Client.ConnectTimeout = 3000;") &&
+                indyClient.Contains("Client.ReadTimeout = 3000;") &&
+                indyClient.Contains("Client.Connected"));
+            Check("indy: tcp client connect/writeln/readln",
+                indyClient.Contains("Client.Connect();") &&
+                indyClient.Contains("Client.WriteLn(\"hello\");") &&
+                indyClient.Contains("s = Client.ReadLn();") &&
+                indyClient.Contains("Client.Disconnect();"));
+
+            // Indy: TCP server with an OnExecute handler procedure.
+            string indyServer = Transpile(
+                "program T;\n" +
+                "procedure ServerExecute(AContext: TIdContext);\n" +
+                "var Line: string;\n" +
+                "begin\n" +
+                "  Line := AContext.Connection.ReadLn;\n" +
+                "  AContext.Connection.WriteLn('echo: ' + Line);\n" +
+                "end;\n" +
+                "var Server: TIdTCPServer;\n" +
+                "begin\n" +
+                "  Server := TIdTCPServer.Create(nil);\n" +
+                "  Server.DefaultPort := 19777;\n" +
+                "  Server.OnExecute := ServerExecute;\n" +
+                "  Server.Active := True;\n" +
+                "  Server.Active := False;\n" +
+                "end.\n");
+            Check("indy: server handler connection readln",
+                indyServer.Contains(
+                    "Line = AContext.Connection.ReadLn();") &&
+                indyServer.Contains(
+                    "AContext.Connection.WriteLn(\"echo: \" + Line);"));
+            Check("indy: server onexecute/active",
+                indyServer.Contains("new TIdTCPServer()") &&
+                indyServer.Contains("Server.DefaultPort = 19777;") &&
+                indyServer.Contains(
+                    "Server.OnExecute = ServerExecute;") &&
+                indyServer.Contains("Server.Active = true;") &&
+                indyServer.Contains("Server.Active = false;"));
+
+            // Indy: HTTP Get/Post, Request headers, ResponseCode.
+            string indyHttp = Transpile(
+                "program T;\n" +
+                "var Http: TIdHTTP; s: string;\n" +
+                "begin\n" +
+                "  Http := TIdHTTP.Create(nil);\n" +
+                "  Http.Request.UserAgent := 'museDelphi';\n" +
+                "  Http.Request.Referer := 'http://example.com/';\n" +
+                "  s := Http.Get('http://example.com/');\n" +
+                "  s := Http.Post('http://example.com/', 'a=1');\n" +
+                "  WriteLn(IntToStr(Http.ResponseCode));\n" +
+                "end.\n");
+            Check("indy: http get/post",
+                indyHttp.Contains(
+                    "s = Http.Get(\"http://example.com/\");") &&
+                indyHttp.Contains(
+                    "s = Http.Post(\"http://example.com/\", \"a=1\");"));
+            Check("indy: http request/responsecode",
+                indyHttp.Contains(
+                    "Http.Request.UserAgent = \"museDelphi\";") &&
+                indyHttp.Contains("Http.ResponseCode"));
+
+            // Indy: FTP connect/list/get/put/changedir.
+            string indyFtp = Transpile(
+                "program T;\n" +
+                "var Ftp: TIdFTP; Files: TStringList;\n" +
+                "begin\n" +
+                "  Ftp := TIdFTP.Create(nil);\n" +
+                "  Ftp.Host := 'ftp.example.com';\n" +
+                "  Ftp.Username := 'user';\n" +
+                "  Ftp.Password := 'pass';\n" +
+                "  Ftp.Connect;\n" +
+                "  Ftp.ChangeDir('/pub');\n" +
+                "  Files := TStringList.Create;\n" +
+                "  Ftp.List(Files);\n" +
+                "  Ftp.Get('a.txt', 'a.txt');\n" +
+                "  Ftp.Put('b.txt', 'b.txt');\n" +
+                "  Ftp.Disconnect;\n" +
+                "end.\n");
+            Check("indy: ftp connect/list",
+                indyFtp.Contains("new TIdFTP()") &&
+                indyFtp.Contains("Ftp.Connect();") &&
+                indyFtp.Contains("Ftp.List(Files);"));
+            Check("indy: ftp get/put/changedir",
+                indyFtp.Contains("Ftp.ChangeDir(\"/pub\");") &&
+                indyFtp.Contains("Ftp.Get(\"a.txt\", \"a.txt\");") &&
+                indyFtp.Contains("Ftp.Put(\"b.txt\", \"b.txt\");"));
+
+            // Indy: SMTP + TIdMessage.
+            string indySmtp = Transpile(
+                "program T;\n" +
+                "var Smtp: TIdSMTP; Msg: TIdMessage;\n" +
+                "begin\n" +
+                "  Msg := TIdMessage.Create(nil);\n" +
+                "  Msg.From.Address := 'me@example.com';\n" +
+                "  Msg.Recipients.EMailAddresses := 'you@example.com';\n" +
+                "  Msg.Subject := 'hi';\n" +
+                "  Msg.Body.Add('body');\n" +
+                "  Smtp := TIdSMTP.Create(nil);\n" +
+                "  Smtp.Host := 'mail.example.com';\n" +
+                "  Smtp.Connect;\n" +
+                "  Smtp.Send(Msg);\n" +
+                "  Smtp.Disconnect;\n" +
+                "end.\n");
+            Check("indy: message from/recipients/subject/body",
+                indySmtp.Contains("new TIdMessage()") &&
+                indySmtp.Contains(
+                    "Msg.From.Address = \"me@example.com\";") &&
+                indySmtp.Contains("Msg.Recipients.EMailAddresses = " +
+                    "\"you@example.com\";") &&
+                indySmtp.Contains("Msg.Subject = \"hi\";") &&
+                indySmtp.Contains("Msg.Body.Add(\"body\");"));
+            Check("indy: smtp connect/send",
+                indySmtp.Contains("new TIdSMTP()") &&
+                indySmtp.Contains("Smtp.Connect();") &&
+                indySmtp.Contains("Smtp.Send(Msg);"));
+
+            // Indy: POP3 check/retrieve/delete.
+            string indyPop3 = Transpile(
+                "program T;\n" +
+                "var Pop3: TIdPOP3; Msg: TIdMessage; n: Integer;\n" +
+                "begin\n" +
+                "  Pop3 := TIdPOP3.Create(nil);\n" +
+                "  Pop3.Host := 'mail.example.com';\n" +
+                "  Pop3.Username := 'user';\n" +
+                "  Pop3.Password := 'pass';\n" +
+                "  Pop3.Connect;\n" +
+                "  n := Pop3.CheckMessages;\n" +
+                "  Msg := TIdMessage.Create(nil);\n" +
+                "  Pop3.Retrieve(1, Msg);\n" +
+                "  Pop3.Delete(1);\n" +
+                "  Pop3.Disconnect;\n" +
+                "end.\n");
+            Check("indy: pop3 checkmessages/retrieve/delete",
+                indyPop3.Contains("new TIdPOP3()") &&
+                indyPop3.Contains("n = Pop3.CheckMessages();") &&
+                indyPop3.Contains("Pop3.Retrieve(1, Msg);") &&
+                indyPop3.Contains("Pop3.Delete(1);"));
+
+            // Indy: SSL IOHandler assignment.
+            string indySsl = Transpile(
+                "program T;\n" +
+                "var Client: TIdTCPClient;\n" +
+                "  Ssl: TIdSSLIOHandlerSocketOpenSSL;\n" +
+                "begin\n" +
+                "  Ssl := TIdSSLIOHandlerSocketOpenSSL.Create(nil);\n" +
+                "  Ssl.UseTLS := True;\n" +
+                "  Client := TIdTCPClient.Create(nil);\n" +
+                "  Client.IOHandler := Ssl;\n" +
+                "end.\n");
+            Check("indy: ssl iohandler assign",
+                indySsl.Contains(
+                    "new TIdSSLIOHandlerSocketOpenSSL()") &&
+                indySsl.Contains("Ssl.UseTLS = true;") &&
+                indySsl.Contains("Client.IOHandler = Ssl;"));
+
+            // Indy: with-statement member qualification.
+            string indyWith = Transpile(
+                "program T;\n" +
+                "var Client: TIdTCPClient; Server: TIdTCPServer;\n" +
+                "begin\n" +
+                "  with Client do\n" +
+                "  begin\n" +
+                "    Host := '127.0.0.1';\n" +
+                "    Port := 19777;\n" +
+                "    Connect;\n" +
+                "  end;\n" +
+                "  with Server do\n" +
+                "  begin\n" +
+                "    DefaultPort := 19777;\n" +
+                "    Active := True;\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("indy: with client members qualified",
+                indyWith.Contains(".Host = \"127.0.0.1\";") &&
+                indyWith.Contains(".Port = 19777;") &&
+                indyWith.Contains(".Connect();"));
+            Check("indy: with server members qualified",
+                indyWith.Contains(".DefaultPort = 19777;") &&
+                indyWith.Contains(".Active = true;"));
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));
