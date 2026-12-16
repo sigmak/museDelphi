@@ -27,8 +27,8 @@
 
 ## 셸
 
-- [ ] MuseDelphi.Designer 실행, 팔레트/인스펙터 표시 확인
-- [ ] MuseDelphi.IDE 실행, 프로젝트 경로 입력과 빌드 명령 표시 확인
+- [x] MuseDelphi.Designer 실행, 팔레트/인스펙터 표시 확인 (2026-12-16)
+- [x] MuseDelphi.IDE 실행, 프로젝트 경로 입력과 빌드 명령 표시 확인 (2026-12-16, Hello.dpr)
 
 ## 기록
 
