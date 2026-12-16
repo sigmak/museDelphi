@@ -20,8 +20,9 @@
 - [x] Hello: musedelphic으로 변환 -> 생성 프로젝트 dotnet build -> 실행,
       WriteLn/for/함수 출력 확인 (2026-12-16, "Hello from museDelphi",
       1..5 squared 출력)
-- [ ] 01-Calculator: 변환 -> 빌드 -> 실행, 폼 표시, 버튼 클릭 시
-      Label 갱신 확인
+- [x] 01-Calculator: 변환 -> 빌드 -> 실행, 폼 표시, 버튼 클릭 시
+      Label 갱신 확인 (2026-12-16, 창 표시와 더하기 결과 확인.
+      괄호 없는 멤버 호출 수정 842f910 후)
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸
