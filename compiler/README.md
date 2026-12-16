@@ -15,7 +15,12 @@ Delphi 7 이하 소스(.dpr/.pas/.dfm)를 C#으로 생성해 .NET 10
 ```
 src/MuseDelphi.Runtime/       RTL 호환 (SysUtils 함수, TStringList, 예외)
 src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
-                              TLabel/TMemo/TCheckBox/TPanel, Caption,
+                              TLabel/TMemo/TCheckBox/TPanel + TGroupBox/
+                              TRadioButton/TComboBox/TListBox/TImage/TShape/
+                              TBevel/TStaticText/TProgressBar/TTrackBar/
+                              TUpDown/TDateTimePicker/TPageControl/TTabSheet/
+                              TTimer/TMainMenu/TMenuItem/TPopupMenu/
+                              TOpenDialog/TSaveDialog, Caption,
                               TNotifyEvent/OnClick, Application)
 src/MuseDelphi.Indy/          Indy 호환 최소 (TIdTCPClient, TIdHTTP)
 src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
@@ -75,6 +80,11 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - Application.Initialize/CreateForm(TForm1, Form1)/Run 패턴
 - 텍스트 DFM 파싱/직렬화 왕복 (object/속성/중첩/end),
   DFM -> InitializeComponent 코드와 OnClick 등 이벤트 연결
+- VCL 컨트롤 27종(위 구조 참조) DFM -> InitializeComponent:
+  컨테이너 자식 연결(그룹박스/탭시트), Items.Strings/Lines.Strings
+  문자열 리스트, Checked/ItemIndex/Position/Min/Max/Interval 등
+  프로퍼티, 메뉴 트리(MainMenu/PopupMenu/MenuItem), 비시각
+  컴포넌트(TTimer/다이얼로그)는 필드로만 생성
 - 바이너리 DFM(TPF0) 파싱: Delphi 스트리밍 포맷 전체 값 타입
   (vaNull/vaList/vaInt8/16/32/64/vaExtended/vaString/vaIdent/
   vaFalse/vaTrue/vaBinary/vaSet/vaLString/vaNil/vaCollection/
@@ -107,7 +117,9 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   오버로드는 깨질 수 있다. Char 리터럴은 문자열로 생성되고,
   문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준
   no-op으로, Create의 Owner 인자는 버리고 생성한다
-- VCL 컨트롤 7종 외 전부, DB, 3rd party shim, Indy의 TCP/HTTP 외 전부
+- VCL 컨트롤 27종 외 전부(그리드, 트리뷰, 리스트뷰 등), DB,
+  3rd party shim, Indy의 TCP/HTTP 외 전부. TImage.Picture/Glyph 등
+  바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석
 - .NET 하이브리드 문법 (uses System.* 등) — 설계만 있고 미구현
 - Roslyn 직접 컴파일/배포 형태 — 생성 .csproj를 dotnet build로 빌드하는
   방식부터 시작한다

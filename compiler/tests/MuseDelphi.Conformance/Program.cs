@@ -176,6 +176,147 @@ namespace MuseDelphi.Conformance
             Check("form: event wiring",
                 form.Contains("this.Button1.OnClick = Button1Click;"));
             Check("form: handler body", form.Contains("Button1.Caption = \"Clicked\";"));
+            // Expanded VCL controls: containers, items, menu tree,
+            // non-visual components (timer/dialog/popup).
+            string ctlDfmText =
+                "object Form1: TForm1\r\n" +
+                "  Caption = 'Ctl'\r\n" +
+                "  Menu = MainMenu1\r\n" +
+                "  object MainMenu1: TMainMenu\r\n" +
+                "    object File1: TMenuItem\r\n" +
+                "      Caption = 'File'\r\n" +
+                "      object Exit1: TMenuItem\r\n" +
+                "        Caption = 'Exit'\r\n" +
+                "        OnClick = Exit1Click\r\n" +
+                "      end\r\n" +
+                "    end\r\n" +
+                "  end\r\n" +
+                "  object GroupBox1: TGroupBox\r\n" +
+                "    Caption = 'Speed'\r\n" +
+                "    object RadioButton1: TRadioButton\r\n" +
+                "      Caption = 'Fast'\r\n" +
+                "      Checked = True\r\n" +
+                "    end\r\n" +
+                "  end\r\n" +
+                "  object ComboBox1: TComboBox\r\n" +
+                "    ItemIndex = 1\r\n" +
+                "    Items.Strings = (\r\n" +
+                "      'Apple'\r\n" +
+                "      'Banana')\r\n" +
+                "  end\r\n" +
+                "  object ListBox1: TListBox\r\n" +
+                "    Items.Strings = (\r\n" +
+                "      'Red'\r\n" +
+                "      'Green')\r\n" +
+                "  end\r\n" +
+                "  object PageControl1: TPageControl\r\n" +
+                "    ActivePage = TabSheet2\r\n" +
+                "    object TabSheet1: TTabSheet\r\n" +
+                "      Caption = 'One'\r\n" +
+                "    end\r\n" +
+                "    object TabSheet2: TTabSheet\r\n" +
+                "      Caption = 'Two'\r\n" +
+                "    end\r\n" +
+                "  end\r\n" +
+                "  object ProgressBar1: TProgressBar\r\n" +
+                "    Max = 50\r\n" +
+                "    Position = 10\r\n" +
+                "  end\r\n" +
+                "  object PopupMenu1: TPopupMenu\r\n" +
+                "    object Pop1: TMenuItem\r\n" +
+                "      Caption = 'Pop'\r\n" +
+                "    end\r\n" +
+                "  end\r\n" +
+                "  object Timer1: TTimer\r\n" +
+                "    Interval = 250\r\n" +
+                "    OnTimer = Timer1Timer\r\n" +
+                "    Left = 8\r\n" +
+                "    Top = 8\r\n" +
+                "  end\r\n" +
+                "  object OpenDialog1: TOpenDialog\r\n" +
+                "    Filter = 'Text (*.txt)|*.txt'\r\n" +
+                "    Title = 'Open'\r\n" +
+                "  end\r\n" +
+                "end\r\n";
+            string ctlForm = Transpile(
+                "unit Unit1;\n" +
+                "interface\n" +
+                "uses SysUtils, Forms, StdCtrls, ExtCtrls, ComCtrls, Menus, Dialogs;\n" +
+                "type\n" +
+                "  TForm1 = class(TForm)\n" +
+                "    MainMenu1: TMainMenu;\n" +
+                "    File1: TMenuItem;\n" +
+                "    Exit1: TMenuItem;\n" +
+                "    GroupBox1: TGroupBox;\n" +
+                "    RadioButton1: TRadioButton;\n" +
+                "    ComboBox1: TComboBox;\n" +
+                "    ListBox1: TListBox;\n" +
+                "    PageControl1: TPageControl;\n" +
+                "    TabSheet1: TTabSheet;\n" +
+                "    TabSheet2: TTabSheet;\n" +
+                "    ProgressBar1: TProgressBar;\n" +
+                "    PopupMenu1: TPopupMenu;\n" +
+                "    Pop1: TMenuItem;\n" +
+                "    Timer1: TTimer;\n" +
+                "    OpenDialog1: TOpenDialog;\n" +
+                "    procedure Exit1Click(Sender: TObject);\n" +
+                "    procedure Timer1Timer(Sender: TObject);\n" +
+                "  end;\n" +
+                "var Form1: TForm1;\n" +
+                "implementation\n" +
+                "{$R *.dfm}\n" +
+                "procedure TForm1.Exit1Click(Sender: TObject);\n" +
+                "begin\n" +
+                "  Close;\n" +
+                "end;\n" +
+                "procedure TForm1.Timer1Timer(Sender: TObject);\n" +
+                "begin\n" +
+                "  ProgressBar1.Position := ProgressBar1.Position + 1;\n" +
+                "end;\n" +
+                "end.\n", DfmModel.Parse(ctlDfmText));
+            Check("ctl: groupbox create",
+                ctlForm.Contains("this.GroupBox1 = new TGroupBox();"));
+            Check("ctl: radio in groupbox",
+                ctlForm.Contains(
+                    "this.GroupBox1.Controls.Add(this.RadioButton1);"));
+            Check("ctl: radio checked",
+                ctlForm.Contains("this.RadioButton1.Checked = true;"));
+            Check("ctl: combo items",
+                ctlForm.Contains("this.ComboBox1.Items.Add(\"Apple\");") &&
+                ctlForm.Contains("this.ComboBox1.Items.Add(\"Banana\");"));
+            Check("ctl: combo itemindex",
+                ctlForm.Contains("this.ComboBox1.ItemIndex = 1;"));
+            Check("ctl: listbox items",
+                ctlForm.Contains("this.ListBox1.Items.Add(\"Red\");"));
+            Check("ctl: tabsheet in pagecontrol",
+                ctlForm.Contains(
+                    "this.PageControl1.Controls.Add(this.TabSheet1);"));
+            Check("ctl: active page",
+                ctlForm.Contains(
+                    "this.PageControl1.SelectedTab = this.TabSheet2;"));
+            Check("ctl: progress position",
+                ctlForm.Contains("this.ProgressBar1.Max = 50;") &&
+                ctlForm.Contains("this.ProgressBar1.Position = 10;"));
+            Check("ctl: menu item tree",
+                ctlForm.Contains("this.MainMenu1.Items.Add(this.File1);") &&
+                ctlForm.Contains("this.File1.DropDownItems.Add(this.Exit1);"));
+            Check("ctl: main menu strip",
+                ctlForm.Contains("this.MainMenuStrip = this.MainMenu1;"));
+            Check("ctl: menu click wiring",
+                ctlForm.Contains("this.Exit1.OnClick = Exit1Click;"));
+            Check("ctl: popup items, not a control",
+                ctlForm.Contains("this.PopupMenu1.Items.Add(this.Pop1);") &&
+                !ctlForm.Contains("Controls.Add(this.PopupMenu1)"));
+            Check("ctl: timer wiring, not a control",
+                ctlForm.Contains("this.Timer1.Interval = 250;") &&
+                ctlForm.Contains("this.Timer1.OnTimer = Timer1Timer;") &&
+                !ctlForm.Contains("Controls.Add(this.Timer1)") &&
+                !ctlForm.Contains("this.Timer1.Left"));
+            Check("ctl: dialog filter, not a control",
+                ctlForm.Contains(
+                    "this.OpenDialog1.Filter = \"Text (*.txt)|*.txt\";") &&
+                !ctlForm.Contains("Controls.Add(this.OpenDialog1)"));
+
 
             // Binary DFM (TPF0): synthetic stream covering the Delphi 7
             // value types, filer flags, CP949 strings and collections.

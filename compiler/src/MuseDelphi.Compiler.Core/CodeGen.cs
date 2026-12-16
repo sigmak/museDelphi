@@ -83,7 +83,11 @@ namespace MuseDelphi.Compiler.Core
                 AddMember("TMemoLines", m, null);
             AddMember("Exception", "Message", "string");
             foreach (string control in new[] { "TForm", "TButton",
-                    "TEdit", "TLabel", "TMemo", "TCheckBox", "TPanel" })
+                    "TEdit", "TLabel", "TMemo", "TCheckBox", "TPanel",
+                    "TGroupBox", "TRadioButton", "TComboBox", "TListBox",
+                    "TImage", "TShape", "TBevel", "TStaticText",
+                    "TProgressBar", "TTrackBar", "TUpDown",
+                    "TDateTimePicker", "TPageControl", "TTabSheet" })
             {
                 AddMember(control, "Caption", "string");
                 AddMember(control, "Text", "string");
@@ -98,6 +102,59 @@ namespace MuseDelphi.Compiler.Core
             }
             AddMember("TMemo", "Lines", "TMemoLines");
             AddMember("TCheckBox", "Checked", "Boolean");
+            AddMember("TRadioButton", "Checked", "Boolean");
+            foreach (string listControl in new[] { "TComboBox", "TListBox" })
+            {
+                AddMember(listControl, "Items", "TStrings");
+                AddMember(listControl, "ItemIndex", "Integer");
+                AddMember(listControl, "OnDblClick", null);
+            }
+            foreach (string m in new[] { "Count", "Add", "Delete",
+                    "Clear", "IndexOf" })
+                AddMember("TStrings", m, m == "Count" ? "Integer" : null);
+            AddMember("TStrings", "Text", "string");
+            AddMember("TImage", "Stretch", "Boolean");
+            AddMember("TImage", "Center", "Boolean");
+            AddMember("TImage", "OnDblClick", null);
+            AddMember("TShape", "Shape", "string");
+            AddMember("TBevel", "Style", "string");
+            foreach (string range in new[] { "TProgressBar", "TTrackBar",
+                    "TUpDown" })
+            {
+                AddMember(range, "Position", "Integer");
+                AddMember(range, "Min", "Integer");
+                AddMember(range, "Max", "Integer");
+            }
+            AddMember("TProgressBar", "Step", "Integer");
+            AddMember("TProgressBar", "StepIt", null);
+            AddMember("TTrackBar", "Frequency", "Integer");
+            AddMember("TDateTimePicker", "Date", null);
+            AddMember("TDateTimePicker", "Time", null);
+            AddMember("TPageControl", "ActivePageIndex", "Integer");
+            AddMember("TPageControl", "ActivePage", "TTabSheet");
+            AddMember("TPageControl", "PageCount", "Integer");
+            AddMember("TTimer", "Interval", "Integer");
+            AddMember("TTimer", "Enabled", "Boolean");
+            AddMember("TTimer", "OnTimer", null);
+            AddMember("TMenuItem", "Caption", "string");
+            AddMember("TMenuItem", "Checked", "Boolean");
+            AddMember("TMenuItem", "Enabled", "Boolean");
+            AddMember("TMenuItem", "Visible", "Boolean");
+            AddMember("TMenuItem", "OnClick", null);
+            AddMember("TMenuItem", "Count", "Integer");
+            AddMember("TMenuItem", "Add", null);
+            foreach (string menu in new[] { "TMainMenu", "TPopupMenu" })
+                AddMember(menu, "Items", null);
+            AddMember("TPopupMenu", "Popup", null);
+            foreach (string dialog in new[] { "TOpenDialog", "TSaveDialog" })
+            {
+                AddMember(dialog, "Title", "string");
+                AddMember(dialog, "Filter", "string");
+                AddMember(dialog, "FileName", "string");
+                AddMember(dialog, "InitialDir", "string");
+                AddMember(dialog, "DefaultExt", "string");
+                AddMember(dialog, "Execute", "Boolean");
+            }
             AddMember("TForm", "Close", null);
             AddMember("TForm", "ShowModal", "Integer");
             foreach (string m in new[] { "Connect", "Disconnect",

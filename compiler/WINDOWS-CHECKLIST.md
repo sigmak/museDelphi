@@ -14,8 +14,8 @@
 
 - [x] `dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll`
 - [x] 41 passed, 0 failed (2026-12-16)
-- [ ] 98 passed, 0 failed (바이너리 DFM 묶음, bindfm 검사 21개 추가.
-      이전 77개(with/레코드/프로퍼티)도 이 실행으로 함께 확인됨)
+- [x] 98 passed, 0 failed (바이너리 DFM 묶음, 2026-12-17 실행 검증과 함께)
+- [ ] 113 passed, 0 failed (VCL 컨트롤 확장 묶음, ctl 검사 15개 추가)
 
 ## 샘플 변환/실행
 
@@ -32,6 +32,9 @@
       기존 6줄 뒤에 point 3,4 / raven (30) / 5 31 출력 확인 (2026-12-17)
 - [x] 02-CalculatorBinary: 바이너리 Unit1.dfm 생성 -> 변환 -> 빌드
       -> 실행, 창 표시와 더하기 확인 (2026-12-17)
+- [ ] 03-Controls: 변환 -> 빌드 -> 실행, 메뉴바 표시, 타이머로
+      프로그레스바 진행, Apply 클릭 시 라벨(Fast|Slow / 콤보 /
+      리스트 선택) 갱신, File > Exit 종료, Help > About 메시지 확인
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸
