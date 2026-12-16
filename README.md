@@ -1,45 +1,82 @@
+[English](README.md) | [한국어](README.ko.md)
+
 # museDelphi
 
-A development tool that loads Delphi 7 and earlier source code (with
-third-party components and Indy), keeps it compatible, compiles it on
-.NET 10 for Windows 10/11, and lets the same code use .NET features.
-It follows the structure of [museVB](https://github.com/sigmak/museVB).
+An easy, lightweight, and fast development tool that brings .NET support
+to Object Pascal. It is not Delphi.NET; the goal is to let Delphi 7 and
+earlier code use .NET.
 
-Current version: **v0.1.0 (skeleton)**. The transpiler covers a small
-subset of Object Pascal; see `compiler/README.md` for the exact scope
-and the list of unimplemented features. Nothing here has been build-
-verified yet (the authoring environment had no .NET SDK); see
-`compiler/WINDOWS-CHECKLIST.md`.
+Current version: **v0.1.0 (skeleton)**. The compiler, designer, and IDE
+structure is in place following [museVB](https://github.com/sigmak/museVB),
+but the transpiler still covers only a small subset of Object Pascal and
+nothing has been build-verified yet. See `compiler/README.md` for the
+exact scope and `compiler/WINDOWS-CHECKLIST.md` for the first checks.
 
-## Layout
+## Project
+
+The product is **`compiler/`** alone. In Visual Studio 2026, open
+**`compiler/MuseDelphi.slnx`** and run `MuseDelphi.IDE` as the startup
+project.
 
 ```
-compiler/                 MuseDelphi compiler + designer + IDE (main body)
-  MuseDelphi.slnx           solution (Visual Studio 2026)
-  src/MuseDelphi.Runtime/    RTL compatibility (SysUtils functions, TStringList)
-  src/MuseDelphi.Vcl/        VCL wrappers on WinForms (TForm, TButton, ...)
+compiler/                 MuseDelphi compiler + designer + integrated IDE (the product)
+  MuseDelphi.slnx           Solution (Visual Studio 2026)
+  src/MuseDelphi.Runtime/    Runtime library (RTL compatibility: SysUtils, TStringList)
+  src/MuseDelphi.Vcl/        WinForms wrappers (VCL control names/properties)
   src/MuseDelphi.Indy/       Indy compatibility (TIdTCPClient, TIdHTTP)
-  src/MuseDelphi.Compiler.Core/  lexer/parser/AST -> C# code generation
-  src/musedelphic/           command line compiler (.dpr/.pas)
-  src/MuseDelphi.Designer.Core/  headless designer session over DFM model
-  src/MuseDelphi.Designer.UI/    component palette, Object Inspector
-  src/MuseDelphi.Designer/       designer shell (Windows)
-  src/MuseDelphi.IDE.Core/       headless IDE core (.dpr project model)
-  src/MuseDelphi.IDE/            IDE shell (Windows)
-  tests/MuseDelphi.Conformance/  conformance harness
-  samples/Hello/             console sample
-examples/01-Calculator/   Delphi form sample
+  src/MuseDelphi.Compiler.Core/  Lexer/parser/AST -> C# code generation
+  src/musedelphic/           Command-line compiler (.dpr/.pas)
+  src/MuseDelphi.Designer/       Form designer
+  src/MuseDelphi.IDE/            Integrated IDE
+  MuseDelphi-ROADMAP.md     Roadmap (1 compiler -> 2 completion -> 3 designer -> 4 IDE -> 5 deployment)
+  MuseDelphi-COMPILER-DESIGN.md  Compiler design document
+  WINDOWS-CHECKLIST.md       Windows verification checklist
+examples/                 Sample projects
 ```
 
-## Build (Windows, planned)
+For detailed usage and current status, see `compiler/README.md`.
 
-Requires the .NET 10 SDK. Open `compiler/MuseDelphi.slnx` in
-Visual Studio 2026, or:
+## What museDelphi is
+
+- Delphi compatibility (goal): load Delphi 7 and earlier projects
+  (`.dpr` / `.pas` / `.dfm`) written with VCL, third-party components,
+  and Indy, keep them compatible, and compile them on .NET 10 for
+  Windows 10/11. The skeleton currently handles a small Object Pascal
+  subset, text DFM, and a handful of VCL controls.
+- .NET support (goal): use .NET features from the same Object Pascal
+  code, the way museVB lets VB6 code use .NET. The hybrid syntax is
+  not implemented yet.
+- Lightweight: Object Pascal -> C# code generation -> .NET compilation,
+  with no NuGet dependencies in the skeleton.
+- Modern tooling: the form designer and IDE follow the museVB layout —
+  headless cores that can be tested anywhere, WinForms shells on
+  Windows, a component palette, and an Object Inspector.
+- External components: third-party components with source go through
+  the same transpiler; binary-only components (`.dcu` / `.bpl`) cannot
+  be hosted and need .NET shim reimplementations with the same API
+  surface.
+
+## Getting started (Windows)
+
+You need the .NET 10 SDK and Visual Studio 2026 Community.
 
 ```
-cd compiler
+git clone https://github.com/sigmak/museDelphi.git
+cd museDelphi\compiler
 dotnet build MuseDelphi.slnx -c Release
-dotnet src/musedelphic/bin/Release/net10.0/musedelphic.dll samples/Hello/Hello.dpr out --emit-cs
 ```
 
-This has not been run yet; treat it as the first checklist item.
+This first build has not been verified yet; it is the first item on
+`compiler/WINDOWS-CHECKLIST.md`. Running a built program requires the
+.NET 10 Desktop Runtime.
+
+## Background
+
+museDelphi follows the structure of
+[museVB](https://github.com/sigmak/museVB), which does the same for VB6:
+load legacy source with its era's third-party controls, keep it
+compatible, compile it on .NET 10 for Windows 10/11, and let the same
+code use .NET features. The form designer and Object Inspector concepts
+were also informed by Handel, a freeware Delphi-made Delphi-like IDE
+from the Delphi 4 era (no Handel code is included).
+Rights to the Delphi name and related trademarks belong to Embarcadero.
