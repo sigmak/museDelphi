@@ -262,6 +262,31 @@ namespace MuseDelphi.Conformance
                 enumCode.Contains("when _case0_0 >= TDay.dMon && " +
                     "_case0_0 <= TDay.dFri"));
 
+            // User-defined exception subclass: Create('msg') and Create
+            // both need a matching generated constructor.
+            string excCode = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  EMyError = class(Exception);\n" +
+                "begin\n" +
+                "  try\n" +
+                "    raise EMyError.Create('bad');\n" +
+                "  except\n" +
+                "    on E: EMyError do WriteLn(E.Message);\n" +
+                "  end;\n" +
+                "  try\n" +
+                "    raise Exception.Create;\n" +
+                "  except\n" +
+                "    WriteLn('caught');\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("exception: subclass message constructor",
+                excCode.Contains(
+                    "public EMyError(string message) : base(message)"));
+            Check("exception: raise Create without message",
+                excCode.Contains(
+                    "throw new MuseDelphi.Runtime.Exception();"));
+
             // Encoding: CP949 bytes for a Korean word, UTF-8 BOM
             string korean = SourceText.Decode(new byte[] { 0xC7, 0xD1, 0xB1, 0xB9 });
             Check("encoding: CP949", korean.Length == 2 && korean[0] == '\uD55C');

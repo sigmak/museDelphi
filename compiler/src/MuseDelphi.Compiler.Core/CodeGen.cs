@@ -163,6 +163,22 @@ namespace MuseDelphi.Compiler.Core
                 }
             }
 
+            // Delphi exception subclasses are raised as
+            // EMy.Create('msg') / EMy.Create, which become
+            // new EMy("msg") / new EMy(); emit both constructors so the
+            // generated class compiles against the runtime Exception.
+            bool isExceptionClass =
+                baseClass == "MuseDelphi.Runtime.Exception" ||
+                baseClass == "MuseDelphi.Runtime.EConvertError" ||
+                baseClass == "MuseDelphi.Runtime.EAccessViolation" ||
+                baseClass == "MuseDelphi.Runtime.EDivByZero";
+            if (isExceptionClass)
+            {
+                sb.AppendLine("    public " + cls.Name + "() { }");
+                sb.AppendLine("    public " + cls.Name +
+                    "(string message) : base(message) { }");
+            }
+
             bool isDfmRoot = dfm != null &&
                 string.Equals(dfm.ClassName, cls.Name, StringComparison.OrdinalIgnoreCase);
             if (isDfmRoot)
