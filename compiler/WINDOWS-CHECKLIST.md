@@ -43,9 +43,10 @@
 - [x] 04-Indy: 변환 -> 빌드 -> 실행, 루프백 에코 서버/클라이언트
       출력 확인 (2026-12-17, "server replied: echo: hello" / "done".
       적합성 129/130 후 검사 기대값 수정, 총수 재확인은 미보고)
-- [ ] 05-Db: 변환 -> 빌드 -> 실행, TClientDataSet 인메모리
-      출력 확인 (count=3 / raven 30 / sigmak 25 / muse 10 /
-      locate muse: 10 / after edit muse: 11 / done)
+- [x] 05-Db: 변환 -> 빌드 -> 실행, TClientDataSet 인메모리
+      출력 확인 (2026-12-17, count=3 / 순회 3줄 / locate muse: 10 /
+      after edit muse: 11 / done. 적합성 총수는 미보고)
+
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

@@ -37,7 +37,7 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   USER/PASS/PASV/LIST/RETR/STOR/CWD), TIdSMTP + TIdMessage,
   TIdPOP3(STAT/RETR/DELE), SSL IOHandler 자리(SslStream,
   implicit TLS). 샘플 examples/04-Indy (루프백 에코)
-- DB (2026-12-17 구현, Windows 확인 대기): 새 프로젝트
+- [x] DB (2026-12-17 구현, 05-Db 실행 검증): 새 프로젝트
   MuseDelphi.Db. TDataSet 코어(DataTable 인메모리 커서,
   탐색/편집 상태/Locate/단순 등식 Filter/이벤트 자리),
   TClientDataSet(FieldDefs + CreateDataSet), TDataSource 모델,
