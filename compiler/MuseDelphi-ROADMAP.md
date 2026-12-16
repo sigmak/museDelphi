@@ -22,7 +22,8 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   filer flags; Delphi 4 코퍼스 55개 Python 교차 확인,
   2026-12-17 02-CalculatorBinary 실행 검증)
 - 폼 상속/프레임/데이터 모듈 (flags는 읽음, 조상 병합 미구현)
-- VCL 컨트롤 확장 1차 (2026-12-17 구현, Windows 확인 대기):
+- [x] VCL 컨트롤 확장 1차 (2026-12-17 구현, 03-Controls 실행 검증.
+  ItemIndex 순서/메뉴 겹침 수정 포함):
   TGroupBox/TRadioButton/TComboBox/TListBox/TImage/TShape/TBevel/
   TStaticText/TProgressBar/TTrackBar/TUpDown/TDateTimePicker/
   TPageControl/TTabSheet/TTimer/TMainMenu/TMenuItem/TPopupMenu/
