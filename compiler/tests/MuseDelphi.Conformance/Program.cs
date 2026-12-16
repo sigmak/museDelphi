@@ -286,6 +286,12 @@ namespace MuseDelphi.Conformance
                 ctlForm.Contains("this.ComboBox1.Items.Add(\"Banana\");"));
             Check("ctl: combo itemindex",
                 ctlForm.Contains("this.ComboBox1.ItemIndex = 1;"));
+            // Items must be added before ItemIndex is set, or
+            // WinForms throws on the empty combo box at startup.
+            Check("ctl: combo items before itemindex",
+                ctlForm.IndexOf("this.ComboBox1.Items.Add") >= 0 &&
+                ctlForm.IndexOf("this.ComboBox1.Items.Add") <
+                    ctlForm.IndexOf("this.ComboBox1.ItemIndex"));
             Check("ctl: listbox items",
                 ctlForm.Contains("this.ListBox1.Items.Add(\"Red\");"));
             Check("ctl: tabsheet in pagecontrol",

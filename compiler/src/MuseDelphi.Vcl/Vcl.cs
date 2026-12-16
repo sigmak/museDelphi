@@ -180,10 +180,22 @@ namespace MuseDelphi.Vcl
     public class TStrings
     {
         private readonly System.Collections.IList _items;
+        private readonly Action _onChanged;
 
         public TStrings(System.Collections.IList items)
+            : this(items, null)
+        {
+        }
+
+        public TStrings(System.Collections.IList items, Action onChanged)
         {
             _items = items;
+            _onChanged = onChanged;
+        }
+
+        private void Changed()
+        {
+            if (_onChanged != null) _onChanged();
         }
 
         public int Count
@@ -199,17 +211,21 @@ namespace MuseDelphi.Vcl
 
         public int Add(string s)
         {
-            return _items.Add(s ?? "");
+            int index = _items.Add(s ?? "");
+            Changed();
+            return index;
         }
 
         public void Delete(int index)
         {
             _items.RemoveAt(index);
+            Changed();
         }
 
         public void Clear()
         {
             _items.Clear();
+            Changed();
         }
 
         public int IndexOf(string s)
@@ -271,6 +287,7 @@ namespace MuseDelphi.Vcl
     public class TComboBox : ComboBox
     {
         private TStrings _items;
+        private int _pendingItemIndex = -1;
 
         public TComboBox()
         {
@@ -286,15 +303,31 @@ namespace MuseDelphi.Vcl
         {
             get
             {
-                if (_items == null) _items = new TStrings(base.Items);
+                if (_items == null)
+                    _items = new TStrings(base.Items, ApplyPendingItemIndex);
                 return _items;
             }
+        }
+
+        // Delphi DFM order puts ItemIndex before Items.Strings;
+        // WinForms throws when SelectedIndex is set with no items,
+        // so remember it and apply once items exist.
+        private void ApplyPendingItemIndex()
+        {
+            if (_pendingItemIndex >= 0 &&
+                _pendingItemIndex < base.Items.Count)
+                SelectedIndex = _pendingItemIndex;
         }
 
         public int ItemIndex
         {
             get { return SelectedIndex; }
-            set { SelectedIndex = value; }
+            set
+            {
+                _pendingItemIndex = value;
+                if (value < 0) SelectedIndex = -1;
+                else ApplyPendingItemIndex();
+            }
         }
 
         public new TNotifyEvent OnClick { get; set; }
@@ -305,6 +338,7 @@ namespace MuseDelphi.Vcl
     public class TListBox : ListBox
     {
         private TStrings _items;
+        private int _pendingItemIndex = -1;
 
         public TListBox()
         {
@@ -316,15 +350,28 @@ namespace MuseDelphi.Vcl
         {
             get
             {
-                if (_items == null) _items = new TStrings(base.Items);
+                if (_items == null)
+                    _items = new TStrings(base.Items, ApplyPendingItemIndex);
                 return _items;
             }
+        }
+
+        private void ApplyPendingItemIndex()
+        {
+            if (_pendingItemIndex >= 0 &&
+                _pendingItemIndex < base.Items.Count)
+                SelectedIndex = _pendingItemIndex;
         }
 
         public int ItemIndex
         {
             get { return SelectedIndex; }
-            set { SelectedIndex = value; }
+            set
+            {
+                _pendingItemIndex = value;
+                if (value < 0) SelectedIndex = -1;
+                else ApplyPendingItemIndex();
+            }
         }
 
         public new TNotifyEvent OnClick { get; set; }

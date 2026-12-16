@@ -75,8 +75,17 @@ namespace MuseDelphi.Compiler.Core
             // (TPageControl.ActivePage) resolve to created fields.
             foreach (DfmNode child in node.Children)
                 GenerateControl(sb, child, self, node.ClassName, methods);
+            // Items.Strings first: DFM order puts ItemIndex before
+            // the items, and WinForms rejects SelectedIndex on an
+            // empty combo/list box.
             foreach (DfmProperty prop in node.Properties)
-                GenerateProperty(sb, self, node, prop, methods);
+                if (prop.Name.EndsWith(".Strings",
+                        StringComparison.OrdinalIgnoreCase))
+                    GenerateProperty(sb, self, node, prop, methods);
+            foreach (DfmProperty prop in node.Properties)
+                if (!prop.Name.EndsWith(".Strings",
+                        StringComparison.OrdinalIgnoreCase))
+                    GenerateProperty(sb, self, node, prop, methods);
             if (NonVisual.Contains(node.ClassName))
                 return;
             if (string.Equals(parentClass, "TMainMenu",
