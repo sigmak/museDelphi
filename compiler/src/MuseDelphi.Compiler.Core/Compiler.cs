@@ -141,7 +141,7 @@ namespace MuseDelphi.Compiler.Core
             sb.AppendLine("    <AssemblyName>" + projectName + "</AssemblyName>");
             sb.AppendLine("  </PropertyGroup>");
             sb.AppendLine("  <ItemGroup>");
-            sb.AppendLine("    <Compile Include=\"obj\\**\\*.cs\" />");
+            sb.AppendLine("    <Compile Include=\"obj\\*.cs\" />");
             sb.AppendLine("  </ItemGroup>");
             if (!string.IsNullOrEmpty(options.LibraryDirectory))
             {

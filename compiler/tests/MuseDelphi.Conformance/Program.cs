@@ -51,6 +51,7 @@ namespace MuseDelphi.Conformance
                 "  for i := 1 to 5 do WriteLn(IntToStr(Square(i)));\n" +
                 "end.\n");
             Check("hello: Main generated", hello.Contains("public static void Main()"));
+            Check("hello: STAThread", hello.Contains("[STAThread]"));
             Check("hello: WriteLn", hello.Contains("Console.WriteLine(\"Hello\")"));
             Check("hello: for loop", hello.Contains("for (i = 1; i <= 5; i++)"));
             Check("hello: Result", hello.Contains("return Result;"));
@@ -209,6 +210,9 @@ namespace MuseDelphi.Conformance
                     dprPath, Path.Combine(tempDir, "out"),
                     new CompilerOptions { EmitCs = true });
                 Check("compiler: csproj", File.Exists(result.ProjectFile));
+                string csproj = File.ReadAllText(result.ProjectFile);
+                Check("compiler: csproj obj glob",
+                    csproj.Contains("obj\\*.cs") && !csproj.Contains("obj\\**"));
                 string generated = File.ReadAllText(
                     Path.Combine(tempDir, "out", "obj", "Hello.cs"));
                 Check("compiler: generated code",

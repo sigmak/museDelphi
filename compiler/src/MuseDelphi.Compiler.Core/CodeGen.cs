@@ -90,6 +90,7 @@ namespace MuseDelphi.Compiler.Core
                     GenerateProc(sb, proc, "    public static ");
                 if (unit.IsProgram)
                 {
+                    sb.AppendLine("    [STAThread]");
                     sb.AppendLine("    public static void Main()");
                     sb.AppendLine("    {");
                     if (unit.MainBody != null)
