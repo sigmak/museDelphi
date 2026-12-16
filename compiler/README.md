@@ -31,6 +31,7 @@ src/MuseDelphi.IDE.Core/      헤드리스 IDE 코어 (.dpr 프로젝트 모델,
 src/MuseDelphi.IDE/           IDE 셸 (Windows, 최소)
 tests/MuseDelphi.Conformance/ 적합성 하네스 (변환/DFM 왕복/.dpr 파싱)
 samples/Hello/                콘솔 샘플
+samples/Language/             언어 확장 콘솔 샘플 (try/case/열거형/with/레코드/프로퍼티)
 ```
 
 ## 사용법 (예정, 미검증)
@@ -59,9 +60,13 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   repeat/until, 프로시저 호출, WriteLn/ReadLn, Exit/Break/Continue,
   Inc/Dec, try/except(on E: 타입 do/else 포함)/finally, raise
   (재던지기, Exception.Create('msg')), case(쉼표 라벨, 범위 라벨,
-  else) -> switch
+  else) -> switch, with(단일/다중/중첩) -> 임시 변수 + 멤버 한정
 - 열거형 타입 선언(type TDay = (dMon, ...); 명시적 서수값 포함) ->
   C# enum, 멤버 참조 자동 한정(dMon -> TDay.dMon), Ord(x) -> (int)x
+- 레코드 타입 선언(type TPoint = record X, Y: Integer; end;) ->
+  C# struct (문자열 필드는 ''로 초기화하는 생성자 포함)
+- 프로퍼티 선언(property Name: string read FName write FName;,
+  read/write 메서드, read-only, published 섹션) -> C# 프로퍼티
 - 식: 정수/실수/문자열/True/False/nil 리터럴, 식별자, 멤버 접근,
   호출, 인덱스, 단항 -/not, 이항 + - * / div mod and or xor
   = <> < > <= >=, 괄호, 문자열 연결
@@ -74,9 +79,16 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 
 미구현 (대표 항목):
 - 바이너리 DFM(TPF0) 파싱 — 명확한 오류를 낸다
-- 프로퍼티 선언, 레코드, 집합(set), 인터페이스, 제네릭,
-  with 문, 배열 타입, 포인터/메모리,
+- 집합(set), 인터페이스, 제네릭, 배열 타입, 포인터/메모리,
   asm 블록, Variant, 메서드 포인터 일반형
+- 레코드 메서드/프로퍼티, variant part(case inside record: 파싱에서
+  건너뜀), indexed/default 프로퍼티(파싱에서 건너뜀, 주석 생성),
+  stored/default 지시자 무시
+- with는 같은 유닛에 선언된 클래스/레코드와 런타임/VCL/Indy 호환
+  타입의 멤버만 한정한다. 대상 타입을 알 수 없으면 한정하지 않으며,
+  지역 변수/매개변수/전역 이름과 겹치는 멤버는 그 이름이 우선한다
+  (Delphi의 with 우선순위와 다를 수 있다). 레코드 대상이 lvalue가
+  아니면 복사본에 써서 대입이 사라진다
 - 열거형은 유닛 단위 선언만(프로시저 지역 type, 다른 유닛의 열거
   멤버 한정 미지원). case 안의 Break는 C# switch를 빠져나가므로
   루프 안 case에서 Delphi와 의미가 다를 수 있다

@@ -287,6 +287,197 @@ namespace MuseDelphi.Conformance
                 excCode.Contains(
                     "throw new MuseDelphi.Runtime.Exception();"));
 
+            // Record type -> struct, field access
+            string recordCode = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPoint = record\n" +
+                "    X, Y: Integer;\n" +
+                "    Name: string;\n" +
+                "  end;\n" +
+                "var p: TPoint;\n" +
+                "begin\n" +
+                "  p.X := 3;\n" +
+                "  p.Name := 'origin';\n" +
+                "  WriteLn(IntToStr(p.X));\n" +
+                "end.\n");
+            Check("record: struct declaration",
+                recordCode.Contains("public struct TPoint") &&
+                recordCode.Contains("public int X;") &&
+                recordCode.Contains("public int Y;"));
+            Check("record: string field initialized",
+                recordCode.Contains("public TPoint()") &&
+                recordCode.Contains("Name = \"\";"));
+            Check("record: field assign",
+                recordCode.Contains("p.X = 3;") &&
+                recordCode.Contains("p.Name = \"origin\";"));
+
+            // Properties: field read/write, method write, read-only
+            // method, published section
+            string propCode = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPerson = class\n" +
+                "  private\n" +
+                "    FName: string;\n" +
+                "    FAge: Integer;\n" +
+                "    FCode: Integer;\n" +
+                "  public\n" +
+                "    function GetLabel: string;\n" +
+                "    procedure SetAge(Value: Integer);\n" +
+                "    property Name: string read FName write FName;\n" +
+                "    property Age: Integer read FAge write SetAge;\n" +
+                "    property LabelText: string read GetLabel;\n" +
+                "  published\n" +
+                "    property Code: Integer read FCode write FCode;\n" +
+                "  end;\n" +
+                "var person: TPerson;\n" +
+                "function TPerson.GetLabel: string;\n" +
+                "begin Result := FName; end;\n" +
+                "procedure TPerson.SetAge(Value: Integer);\n" +
+                "begin FAge := Value; end;\n" +
+                "begin\n" +
+                "  person := TPerson.Create;\n" +
+                "  person.Name := 'raven';\n" +
+                "  person.Age := 30;\n" +
+                "  WriteLn(person.LabelText);\n" +
+                "end.\n");
+            Check("property: field read/write",
+                propCode.Contains("public string Name { get { return FName; } " +
+                    "set { FName = value; } }"));
+            Check("property: method write",
+                propCode.Contains("public int Age { get { return FAge; } " +
+                    "set { SetAge(value); } }"));
+            Check("property: read-only method",
+                propCode.Contains(
+                    "public string LabelText { get { return GetLabel(); } }"));
+            Check("property: published",
+                propCode.Contains("public int Code { get { return FCode; } " +
+                    "set { FCode = value; } }"));
+
+            // with on a record: ref alias, member qualification
+            string withRecord = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPoint = record X, Y: Integer; end;\n" +
+                "var p: TPoint; n: Integer;\n" +
+                "begin\n" +
+                "  n := 4;\n" +
+                "  with p do\n" +
+                "  begin\n" +
+                "    X := 3;\n" +
+                "    Y := n;\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("with: record ref alias",
+                withRecord.Contains("ref var _with0 = ref p;"));
+            Check("with: record members qualified",
+                withRecord.Contains("_with0.X = 3;") &&
+                withRecord.Contains("_with0.Y = n;"));
+
+            // with on a class: property assign and bare method call
+            string withClass = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPerson = class\n" +
+                "    FName: string;\n" +
+                "    procedure Greet;\n" +
+                "    property Name: string read FName write FName;\n" +
+                "  end;\n" +
+                "var person: TPerson;\n" +
+                "procedure TPerson.Greet;\n" +
+                "begin WriteLn(FName); end;\n" +
+                "begin\n" +
+                "  person := TPerson.Create;\n" +
+                "  with person do\n" +
+                "  begin\n" +
+                "    Name := 'raven';\n" +
+                "    Greet;\n" +
+                "  end;\n" +
+                "end.\n");
+            Check("with: class temp alias",
+                withClass.Contains("var _with0 = person;"));
+            Check("with: class property and method qualified",
+                withClass.Contains("_with0.Name = \"raven\";") &&
+                withClass.Contains("_with0.Greet();"));
+
+            // with with multiple targets and nested with
+            string withMulti = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPoint = record X, Y: Integer; end;\n" +
+                "  TPerson = class\n" +
+                "    FName: string;\n" +
+                "    property Name: string read FName write FName;\n" +
+                "  end;\n" +
+                "var p: TPoint; person: TPerson;\n" +
+                "begin\n" +
+                "  person := TPerson.Create;\n" +
+                "  with p, person do\n" +
+                "  begin\n" +
+                "    X := 1;\n" +
+                "    Name := 'a';\n" +
+                "  end;\n" +
+                "  with p do\n" +
+                "    with person do\n" +
+                "    begin\n" +
+                "      Y := 2;\n" +
+                "      Name := 'b';\n" +
+                "    end;\n" +
+                "end.\n");
+            Check("with: multiple targets",
+                withMulti.Contains("_with0.X = 1;") &&
+                withMulti.Contains("_with1.Name = \"a\";"));
+            Check("with: nested",
+                withMulti.Contains("_with2.Y = 2;") &&
+                withMulti.Contains("_with3.Name = \"b\";"));
+
+            // Known local names are not qualified inside with
+            string withKnown = Transpile(
+                "program T;\n" +
+                "type\n" +
+                "  TPoint = record X, Y: Integer; end;\n" +
+                "var p: TPoint;\n" +
+                "procedure Test;\n" +
+                "var X: Integer;\n" +
+                "begin\n" +
+                "  with p do\n" +
+                "  begin\n" +
+                "    X := 1;\n" +
+                "    Y := 2;\n" +
+                "  end;\n" +
+                "end;\n" +
+                "begin\n" +
+                "  Test;\n" +
+                "end.\n");
+            Check("with: local name not qualified",
+                withKnown.Contains("X = 1;") &&
+                !withKnown.Contains("_with0.X"));
+            Check("with: other member still qualified",
+                withKnown.Contains("_with0.Y = 2;"));
+
+            // with on a runtime type uses the built-in member table;
+            // an unknown type qualifies nothing.
+            string withRuntime = Transpile(
+                "program T;\n" +
+                "var list: TStringList; obj: TObject;\n" +
+                "begin\n" +
+                "  list := TStringList.Create;\n" +
+                "  with list do\n" +
+                "  begin\n" +
+                "    Add('a');\n" +
+                "    WriteLn(IntToStr(Count));\n" +
+                "  end;\n" +
+                "  with obj do\n" +
+                "    Caption := 'x';\n" +
+                "end.\n");
+            Check("with: runtime type members qualified",
+                withRuntime.Contains("_with0.Add(\"a\");") &&
+                withRuntime.Contains("IntToStr(_with0.Count)"));
+            Check("with: unknown type not qualified",
+                withRuntime.Contains("Caption = \"x\";") &&
+                !withRuntime.Contains("_with1.Caption"));
+
             // Encoding: CP949 bytes for a Korean word, UTF-8 BOM
             string korean = SourceText.Decode(new byte[] { 0xC7, 0xD1, 0xB1, 0xB9 });
             Check("encoding: CP949", korean.Length == 2 && korean[0] == '\uD55C');

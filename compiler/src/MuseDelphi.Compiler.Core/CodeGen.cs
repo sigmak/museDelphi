@@ -19,13 +19,95 @@ namespace MuseDelphi.Compiler.Core
         private static Dictionary<string, string> _enumMembers =
             new Dictionary<string, string>();
 
+        // ---- with-statement / name resolution state (per unit) ----
+        // No semantic analysis: member lists come only from class and
+        // record declarations in the unit being generated. A bare name
+        // inside 'with' is qualified only when it is a known member of
+        // a with target and not an already-known local/parameter/global
+        // name. Unknown target types therefore qualify nothing.
+        private class WithScope
+        {
+            public string TempName;
+            public string TypeName; // inferred target type, may be null
+            public HashSet<string> Members; // member names (any case)
+        }
+
+        private static List<WithScope> _withScopes = new List<WithScope>();
+        private static List<HashSet<string>> _knownScopes =
+            new List<HashSet<string>>();
+        private static List<Dictionary<string, string>> _scopedVarTypes =
+            new List<Dictionary<string, string>>();
+        private static Dictionary<string, HashSet<string>> _typeMembers =
+            new Dictionary<string, HashSet<string>>();
+        private static Dictionary<string, Dictionary<string, string>>
+            _memberTypes = new Dictionary<string, Dictionary<string, string>>();
+        private static Dictionary<string, string> _unitVarTypes =
+            new Dictionary<string, string>();
+        private static Dictionary<string, string> _procReturnTypes =
+            new Dictionary<string, string>();
+        private static HashSet<string> _knownGlobals =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static HashSet<string> _recordTypes =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static string _currentClassName;
+        private static int _withCounter;
+
+        private static readonly HashSet<string> BuiltinNames =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "WriteLn", "Write", "ReadLn", "Inc", "Dec", "Exit",
+                "Break", "Continue", "Assigned", "Length", "Ord", "Chr",
+                "Abs", "Sqr", "Sqrt", "Round", "Trunc", "Int", "Frac",
+                "IntToStr", "StrToInt", "StrToIntDef", "FloatToStr",
+                "StrToFloat", "Trim", "UpperCase", "LowerCase", "Copy",
+                "Pos", "Delete", "Insert", "Format", "ShowMessage",
+                "Now", "Date", "Time", "Application", "Dialogs",
+                "Result", "Self", "this", "True", "False", "nil"
+            };
+
         public static string Generate(UnitNode unit, DfmNode dfm = null)
         {
             _enumMembers = new Dictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase);
+            // Member names of the runtime/VCL/Indy compatibility types,
+            // so 'with list do Add(...)' also qualifies. Only members
+            // that exist on the generated C# types are listed.
+            AddMember("TStringList", "Count", "Integer");
+            AddMember("TStringList", "Text", "string");
+            foreach (string m in new[] { "Add", "Delete", "Clear",
+                    "IndexOf", "LoadFromFile", "SaveToFile" })
+                AddMember("TStringList", m, null);
+            AddMember("TMemoLines", "Count", "Integer");
+            foreach (string m in new[] { "Add", "Clear" })
+                AddMember("TMemoLines", m, null);
+            AddMember("Exception", "Message", "string");
+            foreach (string control in new[] { "TForm", "TButton",
+                    "TEdit", "TLabel", "TMemo", "TCheckBox", "TPanel" })
+            {
+                AddMember(control, "Caption", "string");
+                AddMember(control, "Text", "string");
+                foreach (string m in new[] { "Left", "Top", "Width",
+                        "Height" })
+                    AddMember(control, m, "Integer");
+                foreach (string m in new[] { "Visible", "Enabled" })
+                    AddMember(control, m, "Boolean");
+                foreach (string m in new[] { "OnClick", "OnChange",
+                        "Show", "Hide", "SetFocus" })
+                    AddMember(control, m, null);
+            }
+            AddMember("TMemo", "Lines", "TMemoLines");
+            AddMember("TCheckBox", "Checked", "Boolean");
+            AddMember("TForm", "Close", null);
+            AddMember("TForm", "ShowModal", "Integer");
+            foreach (string m in new[] { "Connect", "Disconnect",
+                    "WriteLn", "ReadLn" })
+                AddMember("TIdTCPClient", m, null);
+            AddMember("TIdHTTP", "Get", "string");
+
             foreach (EnumDecl enumDecl in unit.Enums)
                 foreach (EnumMemberDecl member in enumDecl.Members)
                     _enumMembers[member.Name] = enumDecl.Name;
+            BuildNameMaps(unit);
             var sb = new StringBuilder();
             sb.AppendLine("// Generated by museDelphi from " + unit.Name +
                 (unit.IsProgram ? ".dpr" : ".pas") + ". Do not edit by hand.");
@@ -68,6 +150,35 @@ namespace MuseDelphi.Compiler.Core
                                 : member.Value);
                     if (i < enumDecl.Members.Count - 1) line += ",";
                     sb.AppendLine(line);
+                }
+                sb.AppendLine("}");
+                sb.AppendLine();
+            }
+
+            foreach (RecordDecl rec in unit.Records)
+            {
+                sb.AppendLine("public struct " + rec.Name);
+                sb.AppendLine("{");
+                bool hasStringField = false;
+                foreach (FieldDecl field in rec.Fields)
+                {
+                    foreach (string name in field.Names)
+                        sb.AppendLine("    public " + MapType(field.TypeName) +
+                            " " + name + ";");
+                    if (MapType(field.TypeName) == "string")
+                        hasStringField = true;
+                }
+                if (hasStringField)
+                {
+                    // Delphi strings start as ''; C# struct fields would
+                    // otherwise be null when created with new T().
+                    sb.AppendLine("    public " + rec.Name + "()");
+                    sb.AppendLine("    {");
+                    foreach (FieldDecl field in rec.Fields)
+                        if (MapType(field.TypeName) == "string")
+                            foreach (string name in field.Names)
+                                sb.AppendLine("        " + name + " = \"\";");
+                    sb.AppendLine("    }");
                 }
                 sb.AppendLine("}");
                 sb.AppendLine();
@@ -135,9 +246,296 @@ namespace MuseDelphi.Compiler.Core
             return sb.ToString();
         }
 
+        private static string Lower(string name)
+        {
+            return (name ?? "").ToLowerInvariant();
+        }
+
+        private static string BaseTypeName(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName)) return null;
+            string t = typeName;
+            while (t.EndsWith("[]")) t = t.Substring(0, t.Length - 2);
+            int lt = t.IndexOf('<');
+            if (lt >= 0) t = t.Substring(0, lt);
+            int dot = t.LastIndexOf('.');
+            if (dot >= 0) t = t.Substring(dot + 1);
+            return t;
+        }
+
+        private static void AddMember(string typeName, string member,
+            string memberType)
+        {
+            string key = Lower(typeName);
+            HashSet<string> members;
+            if (!_typeMembers.TryGetValue(key, out members))
+            {
+                members = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                _typeMembers[key] = members;
+            }
+            members.Add(member);
+            if (memberType != null)
+            {
+                Dictionary<string, string> types;
+                if (!_memberTypes.TryGetValue(key, out types))
+                {
+                    types = new Dictionary<string, string>(
+                        StringComparer.OrdinalIgnoreCase);
+                    _memberTypes[key] = types;
+                }
+                types[member] = memberType;
+            }
+        }
+
+        private static void BuildNameMaps(UnitNode unit)
+        {
+            _withScopes = new List<WithScope>();
+            _knownScopes = new List<HashSet<string>>();
+            _scopedVarTypes = new List<Dictionary<string, string>>();
+            _typeMembers = new Dictionary<string, HashSet<string>>();
+            _memberTypes =
+                new Dictionary<string, Dictionary<string, string>>();
+            _unitVarTypes = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase);
+            _procReturnTypes = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase);
+            _knownGlobals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _recordTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _currentClassName = null;
+            _withCounter = 0;
+
+            foreach (RecordDecl rec in unit.Records)
+            {
+                _recordTypes.Add(rec.Name);
+                _knownGlobals.Add(rec.Name);
+                foreach (FieldDecl field in rec.Fields)
+                    foreach (string name in field.Names)
+                        AddMember(rec.Name, name, field.TypeName);
+            }
+            foreach (ClassDecl cls in unit.Classes)
+            {
+                _knownGlobals.Add(cls.Name);
+                foreach (FieldDecl field in cls.Fields)
+                    foreach (string name in field.Names)
+                        AddMember(cls.Name, name, field.TypeName);
+                foreach (PropertyDecl prop in cls.Properties)
+                    AddMember(cls.Name, prop.Name, prop.TypeName);
+                foreach (ProcDecl method in cls.Methods)
+                    AddMember(cls.Name, method.Name,
+                        method.IsFunction ? method.ReturnType : null);
+            }
+            // Implementation-only methods (no declaration seen) and
+            // free procedures.
+            foreach (ProcDecl proc in unit.Procs)
+            {
+                if (proc.OwnerClass != null)
+                    AddMember(proc.OwnerClass, proc.Name,
+                        proc.IsFunction ? proc.ReturnType : null);
+                else
+                {
+                    _knownGlobals.Add(proc.Name);
+                    if (proc.IsFunction)
+                        _procReturnTypes[proc.Name] = proc.ReturnType;
+                }
+            }
+            // Inherit members from base classes declared in this unit.
+            bool changed = true;
+            int guard = 0;
+            while (changed && guard++ < 32)
+            {
+                changed = false;
+                foreach (ClassDecl cls in unit.Classes)
+                {
+                    if (cls.BaseClass == null) continue;
+                    HashSet<string> baseMembers;
+                    if (!_typeMembers.TryGetValue(
+                            Lower(BaseTypeName(cls.BaseClass)), out baseMembers))
+                        continue;
+                    Dictionary<string, string> baseTypes;
+                    _memberTypes.TryGetValue(
+                        Lower(BaseTypeName(cls.BaseClass)), out baseTypes);
+                    foreach (string member in new List<string>(baseMembers))
+                    {
+                        HashSet<string> mine;
+                        if (!_typeMembers.TryGetValue(Lower(cls.Name), out mine) ||
+                            !mine.Contains(member))
+                        {
+                            string memberType = null;
+                            if (baseTypes != null)
+                                baseTypes.TryGetValue(member, out memberType);
+                            AddMember(cls.Name, member, memberType);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            foreach (EnumDecl enumDecl in unit.Enums)
+            {
+                _knownGlobals.Add(enumDecl.Name);
+                foreach (EnumMemberDecl member in enumDecl.Members)
+                    _knownGlobals.Add(member.Name);
+            }
+            foreach (TypeAliasDecl alias in unit.Aliases)
+                _knownGlobals.Add(alias.Name);
+            foreach (VarDecl v in unit.Vars)
+                foreach (string name in v.Names)
+                {
+                    _knownGlobals.Add(name);
+                    _unitVarTypes[name] = v.TypeName;
+                }
+            foreach (ConstDecl c in unit.Consts)
+                _knownGlobals.Add(c.Name);
+        }
+
+        private static bool IsKnownName(string name, ProcDecl currentProc)
+        {
+            if (BuiltinNames.Contains(name)) return true;
+            if (_knownGlobals.Contains(name)) return true;
+            foreach (HashSet<string> scope in _knownScopes)
+                if (scope.Contains(name)) return true;
+            if (currentProc != null)
+            {
+                if (string.Equals(name, currentProc.Name,
+                        StringComparison.OrdinalIgnoreCase))
+                    return true;
+                foreach (ParamDecl param in currentProc.Params)
+                    foreach (string paramName in param.Names)
+                        if (string.Equals(name, paramName,
+                                StringComparison.OrdinalIgnoreCase))
+                            return true;
+                foreach (VarDecl v in currentProc.LocalVars)
+                    foreach (string localName in v.Names)
+                        if (string.Equals(name, localName,
+                                StringComparison.OrdinalIgnoreCase))
+                            return true;
+                foreach (ConstDecl c in currentProc.LocalConsts)
+                    if (string.Equals(name, c.Name,
+                            StringComparison.OrdinalIgnoreCase))
+                        return true;
+            }
+            return false;
+        }
+
+        // Returns "_withN.Name" when Name is a known member of an
+        // enclosing with target (innermost first) and not a known
+        // local/parameter/global name; otherwise returns Name.
+        private static string QualifyWithName(string name, ProcDecl currentProc)
+        {
+            if (IsKnownName(name, currentProc)) return name;
+            for (int i = _withScopes.Count - 1; i >= 0; i--)
+                if (_withScopes[i].Members.Contains(name))
+                    return _withScopes[i].TempName + "." + name;
+            return name;
+        }
+
+        private static string InferType(Expr expr, ProcDecl currentProc)
+        {
+            var ident = expr as IdentExpr;
+            if (ident != null)
+            {
+                for (int i = _scopedVarTypes.Count - 1; i >= 0; i--)
+                {
+                    string scoped;
+                    if (_scopedVarTypes[i].TryGetValue(ident.Name, out scoped))
+                        return scoped;
+                }
+                if (currentProc != null)
+                {
+                    if (string.Equals(ident.Name, "Result",
+                            StringComparison.OrdinalIgnoreCase))
+                        return currentProc.ReturnType;
+                    foreach (ParamDecl param in currentProc.Params)
+                        foreach (string paramName in param.Names)
+                            if (string.Equals(ident.Name, paramName,
+                                    StringComparison.OrdinalIgnoreCase))
+                                return param.TypeName;
+                    foreach (VarDecl v in currentProc.LocalVars)
+                        foreach (string localName in v.Names)
+                            if (string.Equals(ident.Name, localName,
+                                    StringComparison.OrdinalIgnoreCase))
+                                return v.TypeName;
+                }
+                string unitType;
+                if (_unitVarTypes.TryGetValue(ident.Name, out unitType))
+                    return unitType;
+                if (_currentClassName != null)
+                {
+                    Dictionary<string, string> types;
+                    string memberType;
+                    if (_memberTypes.TryGetValue(Lower(_currentClassName),
+                            out types) &&
+                        types.TryGetValue(ident.Name, out memberType))
+                        return memberType;
+                }
+                // A with-qualified member used as a nested with target:
+                // with person do with Address do ...
+                if (!IsKnownName(ident.Name, currentProc))
+                {
+                    for (int i = _withScopes.Count - 1; i >= 0; i--)
+                    {
+                        if (!_withScopes[i].Members.Contains(ident.Name))
+                            continue;
+                        Dictionary<string, string> types;
+                        string memberType;
+                        if (_withScopes[i].TypeName != null &&
+                            _memberTypes.TryGetValue(
+                                Lower(BaseTypeName(_withScopes[i].TypeName)),
+                                out types) &&
+                            types.TryGetValue(ident.Name, out memberType))
+                            return memberType;
+                        return null;
+                    }
+                }
+                return null;
+            }
+            var member = expr as MemberExpr;
+            if (member != null)
+            {
+                var targetIdent = member.Target as IdentExpr;
+                if (targetIdent != null &&
+                    string.Equals(member.Name, "Create",
+                        StringComparison.OrdinalIgnoreCase))
+                    return targetIdent.Name;
+                string targetType = InferType(member.Target, currentProc);
+                if (targetType == null) return null;
+                Dictionary<string, string> types;
+                string memberType;
+                if (_memberTypes.TryGetValue(Lower(BaseTypeName(targetType)),
+                        out types) &&
+                    types.TryGetValue(member.Name, out memberType))
+                    return memberType;
+                return null;
+            }
+            var call = expr as CallExpr;
+            if (call != null)
+            {
+                var calleeIdent = call.Callee as IdentExpr;
+                if (calleeIdent != null)
+                {
+                    string returnType;
+                    if (_procReturnTypes.TryGetValue(calleeIdent.Name,
+                            out returnType))
+                        return returnType;
+                    return null;
+                }
+                // Member call: method return type, or X.Create(...) -> X.
+                return InferType(call.Callee, currentProc);
+            }
+            var index = expr as IndexExpr;
+            if (index != null)
+            {
+                string targetType = InferType(index.Target, currentProc);
+                if (targetType != null && targetType.EndsWith("[]"))
+                    return targetType.Substring(0, targetType.Length - 2);
+                return null;
+            }
+            return null;
+        }
+
         private static void GenerateClass(
             StringBuilder sb, ClassDecl cls, List<ProcDecl> impls, DfmNode dfm)
         {
+            _currentClassName = cls.Name;
             string baseClass = cls.BaseClass == null ? null : MapType(cls.BaseClass);
             sb.Append("public class ").Append(cls.Name);
             if (baseClass != null) sb.Append(" : ").Append(baseClass);
@@ -157,10 +555,47 @@ namespace MuseDelphi.Compiler.Core
                       .Append(' ').Append(name);
                     // Components present in the DFM are created by
                     // InitializeComponent; other object fields are created here.
-                    if (!dfmChildren.Contains(name) && NeedsNew(field.TypeName))
+                    if (!dfmChildren.Contains(name) &&
+                        (NeedsNew(field.TypeName) ||
+                         _recordTypes.Contains(BaseTypeName(field.TypeName) ?? "")))
                         sb.Append(" = new ").Append(MapType(field.TypeName)).Append("()");
                     sb.AppendLine(";");
                 }
+            }
+
+            var methodNames = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (ProcDecl method in cls.Methods)
+                methodNames.Add(method.Name);
+            foreach (ProcDecl impl in impls)
+                methodNames.Add(impl.Name);
+            foreach (PropertyDecl prop in cls.Properties)
+            {
+                if (prop.IsIndexed)
+                {
+                    sb.AppendLine("    // TODO museDelphi: indexed property " +
+                        prop.Name + " is not supported yet");
+                    continue;
+                }
+                var accessors = new List<string>();
+                if (prop.ReadName != null)
+                    accessors.Add("get { return " +
+                        (methodNames.Contains(prop.ReadName)
+                            ? prop.ReadName + "()"
+                            : prop.ReadName) + "; }");
+                if (prop.WriteName != null)
+                    accessors.Add("set { " +
+                        (methodNames.Contains(prop.WriteName)
+                            ? prop.WriteName + "(value)"
+                            : prop.WriteName + " = value") + "; }");
+                if (accessors.Count == 0)
+                {
+                    sb.AppendLine("    // TODO museDelphi: property " +
+                        prop.Name + " has no read/write specifier");
+                    continue;
+                }
+                sb.AppendLine("    public " + MapType(prop.TypeName) + " " +
+                    prop.Name + " { " + string.Join(" ", accessors) + " }");
             }
 
             // Delphi exception subclasses are raised as
@@ -230,6 +665,7 @@ namespace MuseDelphi.Compiler.Core
                 sb.Append(WinFormsCodeGen.GenerateInitializeComponent(dfm, methodNames));
             }
             sb.AppendLine("}");
+            _currentClassName = null;
         }
 
         private static bool NeedsNew(string typeName)
@@ -252,7 +688,8 @@ namespace MuseDelphi.Compiler.Core
         {
             if (v.Initializer != null)
                 return " = " + ExprCode(v.Initializer, null);
-            if (NeedsNew(v.TypeName))
+            if (NeedsNew(v.TypeName) ||
+                _recordTypes.Contains(BaseTypeName(v.TypeName) ?? ""))
                 return " = new " + MapType(v.TypeName) + "()";
             if (MapType(v.TypeName) == "string")
                 return " = \"\"";
@@ -366,10 +803,11 @@ namespace MuseDelphi.Compiler.Core
             {
                 string cmp = forStmt.DownTo ? ">=" : "<=";
                 string step = forStmt.DownTo ? "--" : "++";
-                sb.AppendLine(pad + "for (" + forStmt.Variable + " = " +
-                    ExprCode(forStmt.From, currentProc) + "; " + forStmt.Variable +
+                string forVar = QualifyWithName(forStmt.Variable, currentProc);
+                sb.AppendLine(pad + "for (" + forVar + " = " +
+                    ExprCode(forStmt.From, currentProc) + "; " + forVar +
                     " " + cmp + " " + ExprCode(forStmt.To, currentProc) + "; " +
-                    forStmt.Variable + step + ")");
+                    forVar + step + ")");
                 GenerateBranch(sb, forStmt.Body, indent, currentProc);
                 return;
             }
@@ -397,7 +835,20 @@ namespace MuseDelphi.Compiler.Core
                     sb.AppendLine(pad + "catch (" + MapType(handler.TypeName) +
                         (handler.VarName != null ? " " + handler.VarName : "") + ")");
                     sb.AppendLine(pad + "{");
+                    if (handler.VarName != null)
+                    {
+                        _knownScopes.Add(new HashSet<string>(
+                            StringComparer.OrdinalIgnoreCase) { handler.VarName });
+                        _scopedVarTypes.Add(new Dictionary<string, string>(
+                            StringComparer.OrdinalIgnoreCase)
+                            { { handler.VarName, handler.TypeName } });
+                    }
                     GenerateStmt(sb, handler.Body, indent + 1, currentProc);
+                    if (handler.VarName != null)
+                    {
+                        _knownScopes.RemoveAt(_knownScopes.Count - 1);
+                        _scopedVarTypes.RemoveAt(_scopedVarTypes.Count - 1);
+                    }
                     sb.AppendLine(pad + "}");
                 }
                 if (tryStmt.ElseBody != null)
@@ -432,6 +883,12 @@ namespace MuseDelphi.Compiler.Core
                 GenerateCaseStmt(sb, caseStmt, indent, currentProc);
                 return;
             }
+            var withStmt = stmt as WithStmt;
+            if (withStmt != null)
+            {
+                GenerateWithStmt(sb, withStmt, 0, indent, currentProc);
+                return;
+            }
             var callStmt = stmt as CallStmt;
             if (callStmt != null)
             {
@@ -439,6 +896,53 @@ namespace MuseDelphi.Compiler.Core
                 return;
             }
             sb.AppendLine(pad + "// TODO museDelphi: unsupported statement");
+        }
+
+        private static void GenerateWithStmt(
+            StringBuilder sb, WithStmt withStmt, int targetIndex,
+            int indent, ProcDecl currentProc)
+        {
+            string pad = new string(' ', indent * 4);
+            if (targetIndex >= withStmt.Targets.Count)
+            {
+                GenerateStmt(sb, withStmt.Body, indent, currentProc);
+                return;
+            }
+            Expr target = withStmt.Targets[targetIndex];
+            string targetType = InferType(target, currentProc);
+            string tempName = "_with" + _withCounter++;
+            bool isRecord = targetType != null &&
+                _recordTypes.Contains(BaseTypeName(targetType) ?? "");
+            bool isLValue = target is IdentExpr || target is MemberExpr ||
+                target is IndexExpr;
+            // Records are structs: a plain temp would be a copy and
+            // member assignments would be lost, so alias by ref when
+            // the target is an lvalue. A non-lvalue record target
+            // (function result) gets a copy; writes to it are lost.
+            string decl = isRecord && isLValue
+                ? "ref var " + tempName + " = ref "
+                : "var " + tempName + " = ";
+            sb.AppendLine(pad + "{");
+            sb.AppendLine(pad + "    " + decl +
+                ExprCode(target, currentProc) + ";");
+            var scope = new WithScope
+            {
+                TempName = tempName,
+                TypeName = targetType,
+                Members = new HashSet<string>(
+                    StringComparer.OrdinalIgnoreCase)
+            };
+            HashSet<string> members;
+            if (targetType != null &&
+                _typeMembers.TryGetValue(Lower(BaseTypeName(targetType)),
+                    out members))
+                foreach (string member in members)
+                    scope.Members.Add(member);
+            _withScopes.Add(scope);
+            GenerateWithStmt(sb, withStmt, targetIndex + 1,
+                indent + 1, currentProc);
+            _withScopes.RemoveAt(_withScopes.Count - 1);
+            sb.AppendLine(pad + "}");
         }
 
         private static void GenerateBranch(
@@ -593,8 +1097,12 @@ namespace MuseDelphi.Compiler.Core
                     case "continue": return "continue";
                     case "readln": return "Console.ReadLine()";
                     case "writeln": return "Console.WriteLine()";
+                    case "free":
+                        // Bare Free; inside with: GC no-op, like obj.Free.
+                        if (_withScopes.Count > 0) return "/* Free() */";
+                        break;
                 }
-                return ident.Name + "()";
+                return QualifyWithName(ident.Name, currentProc) + "()";
             }
             if (call != null)
             {
@@ -677,7 +1185,7 @@ namespace MuseDelphi.Compiler.Core
                 string enumType;
                 if (_enumMembers.TryGetValue(ident.Name, out enumType))
                     return enumType + "." + ident.Name;
-                return ident.Name;
+                return QualifyWithName(ident.Name, currentProc);
             }
             var member = expr as MemberExpr;
             if (member != null)

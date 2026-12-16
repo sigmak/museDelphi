@@ -49,12 +49,28 @@ namespace MuseDelphi.Compiler.Core
         public string TypeName = "";
     }
 
+    public class PropertyDecl
+    {
+        public string Name = "";
+        public string TypeName = "";
+        public string ReadName;  // field or method name, may be null
+        public string WriteName; // field or method name, may be null
+        public bool IsIndexed;   // indexed/default properties: not generated
+    }
+
     public class ClassDecl
     {
         public string Name = "";
         public string BaseClass;
         public List<FieldDecl> Fields = new List<FieldDecl>();
+        public List<PropertyDecl> Properties = new List<PropertyDecl>();
         public List<ProcDecl> Methods = new List<ProcDecl>(); // signatures
+    }
+
+    public class RecordDecl
+    {
+        public string Name = "";
+        public List<FieldDecl> Fields = new List<FieldDecl>();
     }
 
     public class TypeAliasDecl
@@ -84,6 +100,7 @@ namespace MuseDelphi.Compiler.Core
         public List<VarDecl> Vars = new List<VarDecl>();
         public List<ConstDecl> Consts = new List<ConstDecl>();
         public List<ClassDecl> Classes = new List<ClassDecl>();
+        public List<RecordDecl> Records = new List<RecordDecl>();
         public List<TypeAliasDecl> Aliases = new List<TypeAliasDecl>();
         public List<EnumDecl> Enums = new List<EnumDecl>();
         public List<ProcDecl> Procs = new List<ProcDecl>();
@@ -169,6 +186,12 @@ namespace MuseDelphi.Compiler.Core
     public class CaseBranch
     {
         public List<CaseLabel> Labels = new List<CaseLabel>();
+        public Stmt Body;
+    }
+
+    public class WithStmt : Stmt
+    {
+        public List<Expr> Targets = new List<Expr>();
         public Stmt Body;
     }
 

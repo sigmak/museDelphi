@@ -292,9 +292,20 @@ namespace MuseDelphi.Compiler.Core
                     ExpectSymbol(";");
                     unit.Classes.Add(cls);
                 }
-                else if (IsKeyword("record") || IsKeyword("object"))
+                else if (IsKeyword("record") ||
+                    (IsKeyword("packed") && PeekAheadIsRecord()))
                 {
-                    // Records are not supported yet; skip to matching end.
+                    MatchKeyword("packed");
+                    ExpectKeyword("record");
+                    var rec = new RecordDecl { Name = name };
+                    ParseRecordFields(rec);
+                    ExpectKeyword("end");
+                    ExpectSymbol(";");
+                    unit.Records.Add(rec);
+                }
+                else if (IsKeyword("object"))
+                {
+                    // Old-style object types are not supported; skip.
                     SkipToMatchingEnd();
                     ExpectSymbol(";");
                     unit.Aliases.Add(new TypeAliasDecl { Name = name, TargetType = "object" });
@@ -348,6 +359,141 @@ namespace MuseDelphi.Compiler.Core
             }
         }
 
+        private bool PeekAheadIsRecord()
+        {
+            int idx = System.Math.Min(_pos + 1, _tokens.Count - 1);
+            return _tokens[idx].IsKeyword("record");
+        }
+
+        private void ParseRecordFields(RecordDecl rec)
+        {
+            while (!IsKeyword("end") && Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchKeyword("private") || MatchKeyword("protected") ||
+                    MatchKeyword("public") || MatchKeyword("published") ||
+                    MatchKeyword("strict"))
+                    continue;
+                if (IsKeyword("case"))
+                {
+                    // Variant part: not supported. Skip it; the 'end'
+                    // that closes the record is left for the caller.
+                    SkipVariantPart();
+                    break;
+                }
+                if (IsKeyword("procedure") || IsKeyword("function") ||
+                    IsKeyword("constructor") || IsKeyword("destructor"))
+                {
+                    // Record methods (Delphi 2006+) are not supported.
+                    ParseProcSignatureOnly();
+                    continue;
+                }
+                if (MatchKeyword("property"))
+                {
+                    while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof) Next();
+                    ExpectSymbol(";");
+                    continue;
+                }
+                if (MatchKeyword("const"))
+                {
+                    // Record constants are not supported; skip one decl.
+                    while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof) Next();
+                    ExpectSymbol(";");
+                    continue;
+                }
+                var field = new FieldDecl();
+                field.Names.Add(ExpectIdent());
+                while (MatchSymbol(","))
+                    field.Names.Add(ExpectIdent());
+                ExpectSymbol(":");
+                if (IsKeyword("record"))
+                {
+                    // Nested anonymous record field: not supported.
+                    SkipToMatchingEnd();
+                    field.TypeName = "object";
+                }
+                else
+                {
+                    field.TypeName = ParseTypeName();
+                }
+                ExpectSymbol(";");
+                rec.Fields.Add(field);
+            }
+        }
+
+        private void SkipVariantPart()
+        {
+            // case Tag: T of 0: (A: Integer); 1: (B: string); <end>
+            // Skip up to (not past) the record-closing 'end'.
+            int depth = 0;
+            while (Peek.Kind != TokenKind.Eof)
+            {
+                if (IsKeyword("record") || IsKeyword("object") ||
+                    IsKeyword("class") || IsKeyword("begin"))
+                    depth++;
+                else if (IsKeyword("end"))
+                {
+                    if (depth == 0) return;
+                    depth--;
+                }
+                Next();
+            }
+        }
+
+        private PropertyDecl ParseProperty()
+        {
+            // 'property' already consumed by the caller.
+            var prop = new PropertyDecl { Name = ExpectIdent() };
+            if (MatchSymbol("["))
+            {
+                // Indexed property: parse and mark; code generation
+                // emits only a comment (not supported yet).
+                prop.IsIndexed = true;
+                int depth = 1;
+                while (depth > 0 && Peek.Kind != TokenKind.Eof)
+                {
+                    if (IsSymbol("[")) depth++;
+                    else if (IsSymbol("]")) depth--;
+                    Next();
+                }
+            }
+            if (!MatchSymbol(":"))
+            {
+                // Redeclaration to change visibility: property Caption;
+                while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof) Next();
+                ExpectSymbol(";");
+                return null;
+            }
+            prop.TypeName = ParseTypeName();
+            while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchKeyword("read"))
+                    prop.ReadName = ExpectIdent();
+                else if (MatchKeyword("write"))
+                    prop.WriteName = ExpectIdent();
+                else if (MatchKeyword("index") || MatchKeyword("stored") ||
+                         MatchKeyword("default"))
+                {
+                    // index 0 / stored True / default 'x': skip the value.
+                    if (!IsSymbol(";") && !IsKeyword("read") &&
+                        !IsKeyword("write"))
+                    {
+                        if (IsSymbol("-") || IsSymbol("+")) Next();
+                        if (Peek.Kind != TokenKind.Eof) Next();
+                    }
+                }
+                else if (MatchKeyword("nodefault"))
+                {
+                    // no value follows
+                }
+                else
+                {
+                    Next(); // unknown specifier token: skip
+                }
+            }
+            ExpectSymbol(";");
+            return prop;
+        }
+
         private void ParseClassMembers(ClassDecl cls)
         {
             while (!IsKeyword("end") && Peek.Kind != TokenKind.Eof)
@@ -364,8 +510,14 @@ namespace MuseDelphi.Compiler.Core
                 }
                 if (MatchKeyword("property"))
                 {
-                    // Properties are not supported yet; skip the declaration.
-                    while (!IsSymbol(";") && Peek.Kind != TokenKind.Eof) Next();
+                    PropertyDecl prop = ParseProperty();
+                    if (prop != null) cls.Properties.Add(prop);
+                    continue;
+                }
+                if (MatchKeyword("default"))
+                {
+                    // Default-property directive after an indexed
+                    // property declaration; not supported yet.
                     ExpectSymbol(";");
                     continue;
                 }
@@ -566,8 +718,16 @@ namespace MuseDelphi.Compiler.Core
                     raise.Value = ParseExpr();
                 return raise;
             }
-            if (IsKeyword("with"))
-                throw Error("'with' statement is not supported yet");
+            if (MatchKeyword("with"))
+            {
+                var withStmt = new WithStmt();
+                withStmt.Targets.Add(ParseExpr());
+                while (MatchSymbol(","))
+                    withStmt.Targets.Add(ParseExpr());
+                ExpectKeyword("do");
+                withStmt.Body = ParseStmt();
+                return withStmt;
+            }
 
             Expr expr = ParseExpr();
             if (MatchSymbol(":="))
