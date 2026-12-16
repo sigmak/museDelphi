@@ -456,6 +456,18 @@ namespace MuseDelphi.Conformance
             Check("with: other member still qualified",
                 withKnown.Contains("_with0.Y = 2;"));
 
+            // A with member shadows a unit global of the same name
+            // (case-insensitive), as in Delphi: global x vs field X.
+            string withShadow = Transpile(
+                "program T;\n" +
+                "type TPoint = record X, Y: Integer; end;\n" +
+                "var x: Integer; point: TPoint;\n" +
+                "begin\n" +
+                "  with point do X := 3;\n" +
+                "end.\n");
+            Check("with: member shadows global",
+                withShadow.Contains("_with0.X = 3;"));
+
             // with on a runtime type uses the built-in member table;
             // an unknown type qualifies nothing.
             string withRuntime = Transpile(

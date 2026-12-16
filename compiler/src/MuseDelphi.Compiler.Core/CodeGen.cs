@@ -389,8 +389,14 @@ namespace MuseDelphi.Compiler.Core
 
         private static bool IsKnownName(string name, ProcDecl currentProc)
         {
+            return IsKnownName(name, currentProc, true);
+        }
+
+        private static bool IsKnownName(string name, ProcDecl currentProc,
+            bool includeGlobals)
+        {
             if (BuiltinNames.Contains(name)) return true;
-            if (_knownGlobals.Contains(name)) return true;
+            if (includeGlobals && _knownGlobals.Contains(name)) return true;
             foreach (HashSet<string> scope in _knownScopes)
                 if (scope.Contains(name)) return true;
             if (currentProc != null)
@@ -421,7 +427,10 @@ namespace MuseDelphi.Compiler.Core
         // local/parameter/global name; otherwise returns Name.
         private static string QualifyWithName(string name, ProcDecl currentProc)
         {
-            if (IsKnownName(name, currentProc)) return name;
+            // Delphi: a with member shadows unit globals (but we keep
+            // locals/parameters winning, unlike Delphi, to avoid
+            // silently rebinding routine variables).
+            if (IsKnownName(name, currentProc, false)) return name;
             for (int i = _withScopes.Count - 1; i >= 0; i--)
                 if (_withScopes[i].Members.Contains(name))
                     return _withScopes[i].TempName + "." + name;
