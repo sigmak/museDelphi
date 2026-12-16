@@ -659,10 +659,10 @@ namespace MuseDelphi.Compiler.Core
 
             if (isDfmRoot)
             {
-                var methodNames = new List<string>();
-                foreach (ProcDecl sig in cls.Methods) methodNames.Add(sig.Name);
-                foreach (ProcDecl impl in impls) methodNames.Add(impl.Name);
-                sb.Append(WinFormsCodeGen.GenerateInitializeComponent(dfm, methodNames));
+                var dfmMethodNames = new List<string>();
+                foreach (ProcDecl sig in cls.Methods) dfmMethodNames.Add(sig.Name);
+                foreach (ProcDecl impl in impls) dfmMethodNames.Add(impl.Name);
+                sb.Append(WinFormsCodeGen.GenerateInitializeComponent(dfm, dfmMethodNames));
             }
             sb.AppendLine("}");
             _currentClassName = null;
