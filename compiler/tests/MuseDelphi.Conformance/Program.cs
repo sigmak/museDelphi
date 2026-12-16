@@ -948,7 +948,7 @@ namespace MuseDelphi.Conformance
                 indyServer.Contains(
                     "Line = AContext.Connection.ReadLn();") &&
                 indyServer.Contains(
-                    "AContext.Connection.WriteLn(\"echo: \" + Line);"));
+                    "AContext.Connection.WriteLn((\"echo: \" + Line));"));
             Check("indy: server onexecute/active",
                 indyServer.Contains("new TIdTCPServer()") &&
                 indyServer.Contains("Server.DefaultPort = 19777;") &&
