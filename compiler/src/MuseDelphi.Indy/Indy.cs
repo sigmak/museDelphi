@@ -470,7 +470,7 @@ namespace MuseDelphi.Indy
                 }
                 lock (_clients) _clients.Add(client);
                 TcpClient accepted = client;
-                var thread = new Thread(delegate
+                var thread = new Thread((ThreadStart)delegate
                 {
                     HandleClient(accepted);
                 });
