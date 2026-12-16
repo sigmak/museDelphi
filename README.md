@@ -8,9 +8,11 @@ earlier code use .NET.
 
 Current version: **v0.1.0 (skeleton)**. The compiler, designer, and IDE
 structure is in place following [museVB](https://github.com/sigmak/museVB),
-but the transpiler still covers only a small subset of Object Pascal and
-nothing has been build-verified yet. See `compiler/README.md` for the
-exact scope and `compiler/WINDOWS-CHECKLIST.md` for the first checks.
+but the transpiler still covers only a small subset of Object Pascal.
+The solution builds cleanly on Windows (2026-12-16) and the conformance
+harness passes 41/41; sample conversion and execution are next. See
+`compiler/README.md` for the exact scope and
+`compiler/WINDOWS-CHECKLIST.md` for verification status.
 
 ## Project
 
@@ -66,8 +68,8 @@ cd museDelphi\compiler
 dotnet build MuseDelphi.slnx -c Release
 ```
 
-This first build has not been verified yet; it is the first item on
-`compiler/WINDOWS-CHECKLIST.md`. Running a built program requires the
+Verified on Windows on 2026-12-16: clean build, conformance 41/41.
+Running a built program requires the
 .NET 10 Desktop Runtime.
 
 ## Background

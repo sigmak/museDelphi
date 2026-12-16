@@ -7,8 +7,9 @@ Delphi.NET이 아니라, Delphi 7 이하 코드가 .NET을 쓸 수 있게 하는
 
 현재 버전: **v0.1.0 (뼈대)**. [museVB](https://github.com/sigmak/museVB)를
 따라 컴파일러·디자이너·IDE 구조는 갖췄지만, 트랜스파일러는 아직
-Object Pascal의 작은 부분집합만 지원하고 빌드 검증도 되지 않았다.
-정확한 범위는 `compiler/README.md`, 첫 검증 항목은
+Object Pascal의 작은 부분집합만 지원한다. Windows에서 경고 없이
+빌드되고(2026-12-16) 적합성 하네스 41/41 통과. 다음은 샘플 변환/실행이다.
+정확한 범위는 `compiler/README.md`, 검증 상태는
 `compiler/WINDOWS-CHECKLIST.md` 참조.
 
 ## 프로젝트
@@ -61,8 +62,8 @@ cd museDelphi\compiler
 dotnet build MuseDelphi.slnx -c Release
 ```
 
-이 첫 빌드는 아직 검증되지 않았다. `compiler/WINDOWS-CHECKLIST.md`의
-첫 항목이다. 만든 프로그램 실행에는 .NET 10 Desktop Runtime이 필요하다.
+2026-12-16 Windows에서 검증 완료: 경고 없는 빌드, 적합성 41/41.
+만든 프로그램 실행에는 .NET 10 Desktop Runtime이 필요하다.
 
 ## 배경
 

@@ -6,9 +6,9 @@ Delphi 7 이하 소스(.dpr/.pas/.dfm)를 C#으로 생성해 .NET 10
 `MuseDelphi-COMPILER-DESIGN.md`, Windows 검증 항목은
 `WINDOWS-CHECKLIST.md` 참조.
 
-**아직 빌드 검증이 되지 않았다.** 작성 환경에 .NET SDK가 없어
-컴파일/실행을 확인하지 못했다. 첫 Windows 빌드에서 오류가 나올 수
-있으며, 그 수정이 로드맵 1단계의 첫 작업이다.
+**2026-12-16 Windows 빌드 검증 완료**: 경고 없이 빌드 성공,
+적합성 하네스 41/41 통과. 샘플 변환/실행과 셸 실행 확인이 남아 있다
+(`WINDOWS-CHECKLIST.md`).
 
 ## 구조
 

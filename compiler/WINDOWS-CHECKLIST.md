@@ -1,19 +1,19 @@
 # Windows 검증 체크리스트
 
-뼈대 v0.1.0은 작성 환경에 .NET SDK가 없어 **빌드/실행 검증을 하지
-못했다**. Windows에서 아래 순서로 확인하고, 결과를 이 파일에 기록한다.
+뼈대 v0.1.0의 Windows 검증 기록. 아래 순서로 확인하고 결과를 기록한다.
 
 ## 첫 빌드
 
 - [ ] .NET 10 SDK 설치 확인 (`dotnet --info`)
 - [x] `cd compiler && dotnet build MuseDelphi.slnx -c Release` (2026-12-16 첫 실행: 11개 중 10개 성공)
-- [x] 빌드 오류 기록 후 수정 (아래 기록 참조, 재빌드 확인 대기)
+- [x] 빌드 오류 기록 후 수정 (아래 기록 참조)
+- [x] 재빌드: 경고 없이 성공 (2026-12-16)
 - [ ] Visual Studio 2026에서 MuseDelphi.slnx 열기 확인
 
 ## 적합성 하네스
 
-- [ ] `dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll`
-- [ ] 통과/실패 개수 기록, 실패 케이스 수정
+- [x] `dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll`
+- [x] 41 passed, 0 failed (2026-12-16)
 
 ## 샘플 변환/실행
 
@@ -32,4 +32,4 @@
 
 | 날짜 | 항목 | 결과 |
 |---|---|---|
-| 2026-12-16 | 첫 빌드 | 1 오류 86 경고. 오류: Conformance Program.cs(208) `Compiler.CompileProject`가 `MuseDelphi.Compiler` 네임스페이스로 해석됨 -> `MuseDelphi.Compiler.Core.Compiler`로 한정. 경고 대부분 Nullable enable 때문 -> museVB처럼 disable. Vcl OnClick 4곳 `new` 추가. 재빌드 대기 |
+| 2026-12-16 | 첫 빌드 | 1 오류 86 경고. 오류: Conformance Program.cs(208) `Compiler.CompileProject`가 `MuseDelphi.Compiler` 네임스페이스로 해석됨 -> `MuseDelphi.Compiler.Core.Compiler`로 한정. 경고 대부분 Nullable enable 때문 -> museVB처럼 disable. Vcl OnClick 4곳 `new` 추가. 재빌드 성공, 적합성 41/41 |
