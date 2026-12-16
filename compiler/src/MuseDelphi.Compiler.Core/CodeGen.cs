@@ -534,7 +534,8 @@ namespace MuseDelphi.Compiler.Core
                 {
                     string text = lit.Text.StartsWith("$")
                         ? lit.Text.Substring(1) : lit.Text;
-                    int style = lit.Text.StartsWith("$")
+                    System.Globalization.NumberStyles style =
+                        lit.Text.StartsWith("$")
                         ? System.Globalization.NumberStyles.HexNumber
                         : System.Globalization.NumberStyles.Integer;
                     return int.TryParse(text, style,
