@@ -494,9 +494,13 @@ namespace MuseDelphi.Conformance
                 binForm.Contains("this.Caption = \"Calc\";") &&
                 binForm.Contains("this.Button1.Caption = \"Add\";") &&
                 binForm.Contains("this.Button1.OnClick = Button1Click;"));
-            Check("bindfm: codegen nested in unknown container",
+            // GroupBox is a supported container now: the nested
+            // Edit1 is created inside it instead of surfacing.
+            Check("bindfm: codegen nested in groupbox",
+                binForm.Contains("this.GroupBox1 = new TGroupBox();") &&
                 binForm.Contains("this.Edit1 = new TEdit();") &&
-                binForm.Contains("unsupported component GroupBox1"));
+                binForm.Contains(
+                    "this.GroupBox1.Controls.Add(this.Edit1);"));
 
             // .dpr parsing with form comment
             DprModel dpr = DprModel.Parse(
