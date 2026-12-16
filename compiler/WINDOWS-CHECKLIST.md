@@ -14,7 +14,9 @@
 
 - [x] `dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll`
 - [x] 41 passed, 0 failed (2026-12-16)
-- [ ] 76 passed, 0 failed (with/레코드/프로퍼티 묶음, 검사 17개 추가)
+- [ ] 77 passed, 0 failed (with/레코드/프로퍼티 묶음. 75/76 확인 후
+      런타임 멤버 표 순서 수정 b4bea35, with 전역 가림 수정 dc3f0dc +
+      검사 1개 추가)
 
 ## 샘플 변환/실행
 
@@ -27,8 +29,8 @@
 - [x] Language: 변환 -> 빌드 -> 실행, try/case/열거형 기대 출력
       확인 (2026-12-17, weekday Ord=2 / mid / caught / finally /
       outer: boom / empty raise caught)
-- [ ] Language 확장: with/레코드/프로퍼티 추가 후 변환 -> 빌드 -> 실행,
-      기존 6줄 뒤에 point 3,4 / raven (30) / 5 31 출력 확인
+- [x] Language 확장: with/레코드/프로퍼티 추가 후 변환 -> 빌드 -> 실행,
+      기존 6줄 뒤에 point 3,4 / raven (30) / 5 31 출력 확인 (2026-12-17)
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸
