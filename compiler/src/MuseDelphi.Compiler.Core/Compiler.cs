@@ -117,6 +117,13 @@ namespace MuseDelphi.Compiler.Core
 
             result.ProjectFile = Path.Combine(
                 result.OutputDirectory, result.ProjectName + ".csproj");
+            if (string.IsNullOrEmpty(options.LibraryDirectory) ||
+                !File.Exists(Path.Combine(options.LibraryDirectory,
+                    "MuseDelphi.Runtime", "MuseDelphi.Runtime.csproj")))
+                result.Messages.Add(
+                    "warning: library projects not found; generated " +
+                    ".csproj will have no usable references " +
+                    "(use --lib-dir <compiler/src>)");
             File.WriteAllText(result.ProjectFile,
                 GenerateCsproj(result.ProjectName, isConsole, options),
                 Encoding.UTF8);

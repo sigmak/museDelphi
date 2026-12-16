@@ -54,15 +54,23 @@ namespace musedelphic
 
         private static string DefaultLibraryDirectory()
         {
-            // src/musedelphic/bin/<config>/net10.0 -> src/
+            // Walk up from src/musedelphic/bin/<config>/net10.0 until the
+            // folder that contains the library projects (src/) is found.
+            // Counting parents is off by one when BaseDirectory ends with
+            // a directory separator, so search for the marker instead.
             string dir = AppContext.BaseDirectory;
-            for (int i = 0; i < 4; i++)
+            while (!string.IsNullOrEmpty(dir))
             {
-                DirectoryInfo parent = Directory.GetParent(dir);
+                string marker = Path.Combine(dir,
+                    "MuseDelphi.Runtime", "MuseDelphi.Runtime.csproj");
+                if (File.Exists(marker)) return dir;
+                DirectoryInfo parent = Directory.GetParent(
+                    dir.TrimEnd(Path.DirectorySeparatorChar,
+                        Path.AltDirectorySeparatorChar));
                 if (parent == null) break;
                 dir = parent.FullName;
             }
-            return dir;
+            return null;
         }
     }
 }
