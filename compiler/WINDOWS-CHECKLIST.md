@@ -17,8 +17,9 @@
 
 ## 샘플 변환/실행
 
-- [ ] Hello: musedelphic으로 변환 -> 생성 프로젝트 dotnet build -> 실행,
-      WriteLn/for/함수 출력 확인
+- [x] Hello: musedelphic으로 변환 -> 생성 프로젝트 dotnet build -> 실행,
+      WriteLn/for/함수 출력 확인 (2026-12-16, "Hello from museDelphi",
+      1..5 squared 출력)
 - [ ] 01-Calculator: 변환 -> 빌드 -> 실행, 폼 표시, 버튼 클릭 시
       Label 갱신 확인
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
@@ -32,4 +33,4 @@
 
 | 날짜 | 항목 | 결과 |
 |---|---|---|
-| 2026-12-16 | 첫 빌드 | 1 오류 86 경고. 오류: Conformance Program.cs(208) `Compiler.CompileProject`가 `MuseDelphi.Compiler` 네임스페이스로 해석됨 -> `MuseDelphi.Compiler.Core.Compiler`로 한정. 경고 대부분 Nullable enable 때문 -> museVB처럼 disable. Vcl OnClick 4곳 `new` 추가. 재빌드 성공, 적합성 41/41 |
+| 2026-12-16 | 첫 빌드 | 1 오류 86 경고. 오류: Conformance Program.cs(208) `Compiler.CompileProject`가 `MuseDelphi.Compiler` 네임스페이스로 해석됨 -> `MuseDelphi.Compiler.Core.Compiler`로 한정. 경고 대부분 Nullable enable 때문 -> museVB처럼 disable. Vcl OnClick 4곳 `new` 추가. 재빌드 성공, 적합성 41/41. Hello 변환/빌드/실행 성공 (라이브러리 경로 off-by-one 수정 fd2b748 후) |
