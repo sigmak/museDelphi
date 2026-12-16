@@ -164,6 +164,9 @@ namespace MuseDelphi.Conformance
                 "end.\n");
             Check("app: CreateForm",
                 app.Contains("Application.CreateForm<TForm1>(out Form1);"));
+            Check("app: Initialize/Run calls",
+                app.Contains("Application.Initialize();") &&
+                app.Contains("Application.Run();"));
             Check("app: using static unit", app.Contains("using static Unit1;"));
 
             // Encoding: CP949 bytes for a Korean word, UTF-8 BOM

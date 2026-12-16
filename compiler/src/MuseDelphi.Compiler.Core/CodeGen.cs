@@ -362,6 +362,10 @@ namespace MuseDelphi.Compiler.Core
             if (memberOnly != null &&
                 string.Equals(memberOnly.Name, "Free", StringComparison.OrdinalIgnoreCase))
                 return "/* " + ExprCode(memberOnly.Target, currentProc) + ".Free() */";
+            if (memberOnly != null)
+                // Parameterless call without parentheses, e.g.
+                // Application.Initialize; / Application.Run;
+                return ExprCode(memberOnly, currentProc) + "()";
             if (ident != null)
             {
                 switch (ident.Name.ToLowerInvariant())
