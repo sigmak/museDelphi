@@ -48,6 +48,11 @@ namespace MuseDelphi.Compiler.Core
             {
                 sb.AppendLine("            // TODO museDelphi: unsupported component " +
                     node.Name + ": " + node.ClassName);
+                // Still surface known controls nested inside unknown
+                // containers (TGroupBox, TTabSheet, ...), which real
+                // binary DFMs are full of; they attach to the parent.
+                foreach (DfmNode child in node.Children)
+                    GenerateControl(sb, child, parentExpr, methods);
                 return;
             }
             string self = "this." + node.Name;
@@ -67,7 +72,8 @@ namespace MuseDelphi.Compiler.Core
             string value = prop.Value;
 
             if (name.StartsWith("On", StringComparison.OrdinalIgnoreCase) &&
-                IsIdent(value))
+                IsIdent(value) &&
+                !string.Equals(value, "nil", StringComparison.OrdinalIgnoreCase))
             {
                 if (methods.Contains(value))
                     sb.AppendLine("            " + target + "." + name + " = " + value + ";");
@@ -78,11 +84,15 @@ namespace MuseDelphi.Compiler.Core
             }
 
             string csName = MapPropertyName(name);
-            string csValue = ConvertValue(value);
+            string csValue = ConvertValue(prop);
             if (csName == null || csValue == null)
             {
+                // Truncate: binary data (Glyph.Data etc.) would
+                // otherwise dump kilobytes of hex into a comment.
+                string shown = value.Length > 60
+                    ? value.Substring(0, 60) + "..." : value;
                 sb.AppendLine("            // TODO museDelphi: skipped " +
-                    node.Name + "." + name + " = " + value);
+                    node.Name + "." + name + " = " + shown);
                 return;
             }
             sb.AppendLine("            " + target + "." + csName + " = " + csValue + ";");
@@ -106,6 +116,34 @@ namespace MuseDelphi.Compiler.Core
                 case "readonly": return "ReadOnly";
                 case "maxlength": return "MaxLength";
                 default: return null;
+            }
+        }
+
+        // Structured values from binary DFM convert directly; text
+        // DFM properties fall through to the raw-text conversion.
+        // Sets, idents (clBtnFace), binary data, lists, collections,
+        // currency and dates have no VCL wrapper mapping yet -> null
+        // (skipped with a TODO comment by the caller).
+        internal static string ConvertValue(DfmProperty prop)
+        {
+            DfmValue data = prop.Data;
+            if (data == null) return ConvertValue(prop.Value);
+            switch (data.Kind)
+            {
+                case DfmValueKind.String:
+                    return CodeGen.Quote(data.Text);
+                case DfmValueKind.Boolean:
+                    return data.Boolean ? "true" : "false";
+                case DfmValueKind.Integer:
+                    return data.Integer.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture);
+                case DfmValueKind.Float:
+                    if (double.IsNaN(data.Float) ||
+                        double.IsInfinity(data.Float))
+                        return null;
+                    return DfmValue.FormatReal(data.Float);
+                default:
+                    return null;
             }
         }
 

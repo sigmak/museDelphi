@@ -93,10 +93,14 @@ namespace MuseDelphi.Compiler.Core
                 {
                     try
                     {
-                        dfm = DfmModel.Parse(SourceText.ReadFile(dfmPath));
+                        // Text or binary (TPF0) DFM, by signature.
+                        dfm = DfmModel.ParseBytes(File.ReadAllBytes(dfmPath));
                     }
-                    catch (NotSupportedException ex)
+                    catch (Exception ex)
                     {
+                        if (!(ex is FormatException) &&
+                            !(ex is NotSupportedException))
+                            throw;
                         result.Messages.Add("warning: " +
                             Path.GetFileName(dfmPath) + ": " + ex.Message);
                     }

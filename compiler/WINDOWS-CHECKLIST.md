@@ -14,9 +14,8 @@
 
 - [x] `dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.dll`
 - [x] 41 passed, 0 failed (2026-12-16)
-- [ ] 77 passed, 0 failed (with/레코드/프로퍼티 묶음. 75/76 확인 후
-      런타임 멤버 표 순서 수정 b4bea35, with 전역 가림 수정 dc3f0dc +
-      검사 1개 추가)
+- [ ] 98 passed, 0 failed (바이너리 DFM 묶음, bindfm 검사 21개 추가.
+      이전 77개(with/레코드/프로퍼티)도 이 실행으로 함께 확인됨)
 
 ## 샘플 변환/실행
 
@@ -31,6 +30,10 @@
       outer: boom / empty raise caught)
 - [x] Language 확장: with/레코드/프로퍼티 추가 후 변환 -> 빌드 -> 실행,
       기존 6줄 뒤에 point 3,4 / raven (30) / 5 31 출력 확인 (2026-12-17)
+- [ ] 02-CalculatorBinary: make_unit1_dfm.py로 바이너리 Unit1.dfm 생성
+      -> musedelphic 변환 (DFM 경고 없어야 함) -> 생성 프로젝트 빌드
+      -> 실행, 01-Calculator와 같은 창/더하기 확인. 생성 C#에
+      Color/Font.Style TODO 주석 확인
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

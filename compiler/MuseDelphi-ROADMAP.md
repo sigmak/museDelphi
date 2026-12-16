@@ -18,7 +18,10 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   2026-12-17 Language 샘플 실행으로 검증)
 - [x] with, 레코드, 프로퍼티 (2026-12-17 구현, Language 샘플 실행 검증)
 - 집합, 배열, 인터페이스, Variant 부분 지원
-- 바이너리 DFM 파싱, 폼 상속/프레임/데이터 모듈
+- [x] 바이너리 DFM 파싱 (TPF0 + 구형 리소스 래퍼, 전 값 타입,
+  filer flags; Delphi 4 코퍼스 55개 Python 교차 확인,
+  Windows 빌드/적합성 확인 대기)
+- 폼 상속/프레임/데이터 모듈 (flags는 읽음, 조상 병합 미구현)
 - VCL 컨트롤 확장 (메뉴, 다이얼로그, 그리드, PageControl 등)
 - Indy 확장 (TCP 서버, FTP, SMTP/POP3, SSL)
 - DB (ADO.NET 기반 TDataSet 호환)

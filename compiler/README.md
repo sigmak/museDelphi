@@ -19,7 +19,7 @@ src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
                               TNotifyEvent/OnClick, Application)
 src/MuseDelphi.Indy/          Indy 호환 최소 (TIdTCPClient, TIdHTTP)
 src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
-                              + DprModel(.dpr 파싱) + DfmModel(텍스트 DFM
+                              + DprModel(.dpr 파싱) + DfmModel(텍스트/바이너리 DFM
                               파싱/직렬화) + WinFormsCodeGen(DFM ->
                               InitializeComponent) + SourceText(인코딩 감지)
 src/musedelphic/              커맨드 라인 컴파일러 (.dpr/.pas, --emit-cs)
@@ -75,10 +75,21 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - Application.Initialize/CreateForm(TForm1, Form1)/Run 패턴
 - 텍스트 DFM 파싱/직렬화 왕복 (object/속성/중첩/end),
   DFM -> InitializeComponent 코드와 OnClick 등 이벤트 연결
+- 바이너리 DFM(TPF0) 파싱: Delphi 스트리밍 포맷 전체 값 타입
+  (vaNull/vaList/vaInt8/16/32/64/vaExtended/vaString/vaIdent/
+  vaFalse/vaTrue/vaBinary/vaSet/vaLString/vaNil/vaCollection/
+  vaSingle/vaCurrency/vaDate/vaWString/vaUTF8String), filer flags
+  (inherited/inline/child pos), 구형 리소스 래퍼(FF 0A ...) 형식,
+  ANSI 문자열 CP949 디코딩. 바이너리로 읽은 폼도 텍스트 DFM으로
+  직렬화 가능. 실제 Delphi 4 바이너리 DFM 55개 코퍼스 파싱을
+  Python 프로토타입으로 교차 확인 (C# 빌드 검증은 Windows 대기)
 - 소스 인코딩 감지: UTF-8 BOM/UTF-8/CP949 (CP949 디코딩 테이블 내장)
 
 미구현 (대표 항목):
-- 바이너리 DFM(TPF0) 파싱 — 명확한 오류를 낸다
+- 폼 상속(inherited)/인라인 프레임의 의미 처리 — 바이너리 DFM에서
+  flags는 읽지만 조상 폼 병합은 하지 않는다. 집합/ident(색상 등)/
+  바이너리 데이터(Glyph.Data 등)/컬렉션/리스트 프로퍼티는 모델에
+  보존되지만 InitializeComponent 생성에서는 TODO 주석으로 건너뛴다
 - 집합(set), 인터페이스, 제네릭, 배열 타입, 포인터/메모리,
   asm 블록, Variant, 메서드 포인터 일반형
 - 레코드 메서드/프로퍼티, variant part(case inside record: 파싱에서

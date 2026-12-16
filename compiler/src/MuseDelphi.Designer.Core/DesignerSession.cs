@@ -25,6 +25,12 @@ namespace MuseDelphi.Designer.Core
             return new DesignerSession(DfmModel.Parse(dfmText));
         }
 
+        /// <summary>Open a .dfm file's bytes (text or binary TPF0).</summary>
+        public static DesignerSession OpenBytes(byte[] dfmBytes)
+        {
+            return new DesignerSession(DfmModel.ParseBytes(dfmBytes));
+        }
+
         public string Save()
         {
             Modified = false;

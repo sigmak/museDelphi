@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using MuseDelphi.Compiler.Core;
 using MuseDelphi.Designer.Core;
 using MuseDelphi.IDE.Core;
@@ -34,6 +36,45 @@ namespace MuseDelphi.Conformance
         private static string Transpile(string source, DfmNode dfm = null)
         {
             return CodeGen.Generate(new Parser(source).ParseUnit(), dfm);
+        }
+
+
+        // Synthetic binary DFM builders (see bindfm checks in Main).
+        private static void BinShort(List<byte> b, string s)
+        {
+            b.Add((byte)s.Length);
+            foreach (char c in s) b.Add((byte)c);
+        }
+
+        private static void BinShortBytes(List<byte> b, byte[] raw)
+        {
+            b.Add((byte)raw.Length);
+            b.AddRange(raw);
+        }
+
+        private static void BinInt16(List<byte> b, int v)
+        {
+            b.Add((byte)v);
+            b.Add((byte)(v >> 8));
+        }
+
+        private static void BinInt32(List<byte> b, int v)
+        {
+            for (int i = 0; i < 4; i++) b.Add((byte)(v >> (8 * i)));
+        }
+
+        private static void BinInt64(List<byte> b, long v)
+        {
+            for (int i = 0; i < 8; i++) b.Add((byte)(v >> (8 * i)));
+        }
+
+        private static DfmProperty FindProp(DfmNode node, string name)
+        {
+            foreach (DfmProperty prop in node.Properties)
+                if (string.Equals(prop.Name, name,
+                        StringComparison.OrdinalIgnoreCase))
+                    return prop;
+            return null;
         }
 
         private static int Main()
@@ -135,6 +176,186 @@ namespace MuseDelphi.Conformance
             Check("form: event wiring",
                 form.Contains("this.Button1.OnClick = Button1Click;"));
             Check("form: handler body", form.Contains("Button1.Caption = \"Clicked\";"));
+
+            // Binary DFM (TPF0): synthetic stream covering the Delphi 7
+            // value types, filer flags, CP949 strings and collections.
+            var bin = new List<byte>();
+            bin.AddRange(Encoding.ASCII.GetBytes("TPF0"));
+            BinShort(bin, "TForm1"); BinShort(bin, "Form1");
+            BinShort(bin, "Left"); bin.Add(3); BinInt16(bin, 100);   // vaInt16
+            BinShort(bin, "Top"); bin.Add(2); bin.Add(50);            // vaInt8
+            BinShort(bin, "Width"); bin.Add(4); BinInt32(bin, 320);   // vaInt32
+            BinShort(bin, "Caption"); bin.Add(6); BinShort(bin, "Calc");
+            BinShort(bin, "Color"); bin.Add(7); BinShort(bin, "clBtnFace");
+            BinShort(bin, "Font.Style"); bin.Add(11);                 // vaSet
+            BinShort(bin, "fsBold"); BinShort(bin, "fsItalic"); bin.Add(0);
+            BinShort(bin, "Visible"); bin.Add(9);                     // vaTrue
+            BinShort(bin, "Enabled"); bin.Add(8);                     // vaFalse
+            BinShort(bin, "Ratio"); bin.Add(5);                       // vaExtended 1.5
+            bin.AddRange(new byte[] { 0, 0, 0, 0, 0, 0, 0, 0xC0, 0xFF, 0x3F });
+            BinShort(bin, "Half"); bin.Add(15);                       // vaSingle
+            bin.AddRange(BitConverter.GetBytes(0.5f));
+            BinShort(bin, "Price"); bin.Add(16); BinInt64(bin, 123400); // vaCurrency
+            BinShort(bin, "When"); bin.Add(17);                       // vaDate
+            bin.AddRange(BitConverter.GetBytes(44927.5));
+            BinShort(bin, "Big"); bin.Add(19); BinInt64(bin, 5000000000L);
+            BinShort(bin, "WideCaption"); bin.Add(18); BinInt32(bin, 2);
+            bin.AddRange(Encoding.Unicode.GetBytes("\uD55C\uAE00"));
+            BinShort(bin, "Utf8Caption"); bin.Add(20);
+            byte[] utf8 = Encoding.UTF8.GetBytes("\uD55C\uAE00");
+            BinInt32(bin, utf8.Length); bin.AddRange(utf8);
+            BinShort(bin, "LongText"); bin.Add(12);                   // vaLString
+            byte[] longText = Encoding.ASCII.GetBytes("a longer string value");
+            BinInt32(bin, longText.Length); bin.AddRange(longText);
+            BinShort(bin, "Lines.Strings"); bin.Add(1);               // vaList
+            bin.Add(6); BinShort(bin, "a");
+            bin.Add(6); BinShort(bin, "b");
+            bin.Add(0);
+            BinShort(bin, "Glyph.Data"); bin.Add(10); BinInt32(bin, 3);
+            bin.AddRange(new byte[] { 1, 2, 3 });                     // vaBinary
+            BinShort(bin, "Columns"); bin.Add(14);                    // vaCollection
+            bin.Add(1);
+            BinShort(bin, "Caption"); bin.Add(6); BinShort(bin, "x");
+            BinShort(bin, "Width"); bin.Add(2); bin.Add(10);
+            bin.Add(0);
+            bin.Add(2); bin.Add(5);                                   // item index
+            bin.Add(1);
+            BinShort(bin, "Caption"); bin.Add(6); BinShort(bin, "y");
+            bin.Add(0);
+            bin.Add(0);
+            BinShort(bin, "Nothing"); bin.Add(13);                    // vaNil
+            BinShort(bin, "Empty"); bin.Add(0);                       // vaNull
+            bin.Add(0);                                               // end of props
+            BinShort(bin, "TButton"); BinShort(bin, "Button1");
+            BinShort(bin, "Left"); bin.Add(2); bin.Add(16);
+            BinShort(bin, "Caption"); bin.Add(6); BinShort(bin, "Add");
+            BinShort(bin, "OnClick"); bin.Add(7); BinShort(bin, "Button1Click");
+            bin.Add(0); bin.Add(0);
+            BinShort(bin, "TGroupBox"); BinShort(bin, "GroupBox1");
+            BinShort(bin, "Caption"); bin.Add(6); BinShort(bin, "Group");
+            bin.Add(0);
+            BinShort(bin, "TEdit"); BinShort(bin, "Edit1");
+            BinShort(bin, "Text"); bin.Add(6); BinShort(bin, "0");
+            bin.Add(0); bin.Add(0);
+            bin.Add(0);
+            bin.Add(0xF1);                                            // inherited
+            BinShort(bin, "TLabel"); BinShort(bin, "Label1");
+            BinShort(bin, "Caption"); bin.Add(6);
+            BinShortBytes(bin, new byte[] { 176, 232, 187, 234 });    // CP949
+            bin.Add(0); bin.Add(0);
+            bin.Add(0xF6); bin.Add(2); bin.Add(3);                    // inline+childpos
+            BinShort(bin, "TPanel"); BinShort(bin, "Panel2");
+            bin.Add(0); bin.Add(0);
+            bin.Add(0);                                               // end of children
+            byte[] binBytes = bin.ToArray();
+            DfmNode binDfm = DfmModel.ParseBytes(binBytes);
+            Check("bindfm: root", binDfm.Name == "Form1" &&
+                binDfm.ClassName == "TForm1" && binDfm.Children.Count == 4);
+            Check("bindfm: integer widths", binDfm.GetProperty("Left") == "100" &&
+                binDfm.GetProperty("Top") == "50" &&
+                binDfm.GetProperty("Width") == "320");
+            Check("bindfm: caption string",
+                binDfm.GetProperty("Caption") == "'Calc'");
+            Check("bindfm: ident and set",
+                binDfm.GetProperty("Color") == "clBtnFace" &&
+                binDfm.GetProperty("Font.Style") == "[fsBold, fsItalic]");
+            Check("bindfm: booleans", binDfm.GetProperty("Visible") == "True" &&
+                binDfm.GetProperty("Enabled") == "False");
+            DfmProperty ratio = FindProp(binDfm, "Ratio");
+            Check("bindfm: extended float", ratio != null &&
+                ratio.Data.Kind == DfmValueKind.Float && ratio.Data.Float == 1.5);
+            DfmProperty price = FindProp(binDfm, "Price");
+            DfmProperty when = FindProp(binDfm, "When");
+            DfmProperty half = FindProp(binDfm, "Half");
+            Check("bindfm: currency date single", price != null &&
+                price.Data.Kind == DfmValueKind.Currency &&
+                Math.Abs(price.Data.Float - 12.34) < 0.0001 &&
+                when != null && when.Data.Kind == DfmValueKind.Date &&
+                when.Data.Float == 44927.5 &&
+                half != null && half.Data.Float == 0.5);
+            Check("bindfm: int64", binDfm.GetProperty("Big") == "5000000000");
+            Check("bindfm: wide utf8 lstring",
+                binDfm.GetProperty("WideCaption") == "'\uD55C\uAE00'" &&
+                binDfm.GetProperty("Utf8Caption") == "'\uD55C\uAE00'" &&
+                binDfm.GetProperty("LongText") == "'a longer string value'");
+            Check("bindfm: cp949 caption",
+                binDfm.Children[2].GetProperty("Caption") ==
+                    "'\uACC4\uC0B0'");
+            DfmProperty glyph = FindProp(binDfm, "Glyph.Data");
+            Check("bindfm: binary data", glyph != null &&
+                glyph.Data.Kind == DfmValueKind.Binary &&
+                glyph.Data.Binary.Length == 3 && glyph.Data.Binary[2] == 3 &&
+                glyph.Value == "{010203}");
+            DfmProperty linesProp = FindProp(binDfm, "Lines.Strings");
+            Check("bindfm: list", linesProp != null &&
+                linesProp.Data.Kind == DfmValueKind.List &&
+                linesProp.Data.Items.Count == 2 &&
+                linesProp.Data.Items[1].Text == "b");
+            DfmProperty columns = FindProp(binDfm, "Columns");
+            Check("bindfm: collection", columns != null &&
+                columns.Data.Kind == DfmValueKind.Collection &&
+                columns.Data.Items.Count == 2 &&
+                columns.Data.Items[0].Properties[0].Value == "'x'" &&
+                columns.Data.Items[1].HasIndex &&
+                columns.Data.Items[1].Index == 5);
+            DfmProperty nothing = FindProp(binDfm, "Nothing");
+            DfmProperty empty = FindProp(binDfm, "Empty");
+            Check("bindfm: nil and null", nothing != null &&
+                nothing.Data.Kind == DfmValueKind.Nil && empty != null &&
+                empty.Data.Kind == DfmValueKind.Null);
+            Check("bindfm: filer flags", binDfm.Children[2].Inherited &&
+                binDfm.Children[3].Inline && binDfm.Children[3].ChildPos == 3);
+            string binText = DfmModel.Serialize(binDfm);
+            Check("bindfm: serialize to text",
+                binText.Contains("Caption = 'Calc'") &&
+                binText.Contains("Font.Style = [fsBold, fsItalic]") &&
+                binText.Contains("inherited Label1: TLabel") &&
+                binText.Contains("inline Panel2: TPanel") &&
+                DfmModel.Serialize(DfmModel.Parse(binText)) == binText);
+            var wrapped = new List<byte>();
+            wrapped.AddRange(new byte[] { 0xFF, 0x0A, 0x00 });
+            wrapped.AddRange(Encoding.ASCII.GetBytes("TFORM1"));
+            wrapped.Add(0); wrapped.Add(0x30); wrapped.Add(0x10);
+            BinInt32(wrapped, binBytes.Length);
+            wrapped.AddRange(binBytes);
+            Check("bindfm: resource wrapper",
+                DfmModel.ParseBytes(wrapped.ToArray()).Name == "Form1");
+            Check("bindfm: text dispatch",
+                DfmModel.ParseBytes(Encoding.UTF8.GetBytes(dfmText)).Name ==
+                    "Form1");
+            bool truncatedThrew = false;
+            try
+            {
+                var cut = new byte[20];
+                Array.Copy(binBytes, cut, 20);
+                DfmModel.ParseBytes(cut);
+            }
+            catch (FormatException) { truncatedThrew = true; }
+            Check("bindfm: truncated throws", truncatedThrew);
+            string binForm = Transpile(
+                "unit Unit1;\n" +
+                "interface\n" +
+                "uses SysUtils, Forms, StdCtrls;\n" +
+                "type\n" +
+                "  TForm1 = class(TForm)\n" +
+                "    Button1: TButton;\n" +
+                "    procedure Button1Click(Sender: TObject);\n" +
+                "  end;\n" +
+                "var Form1: TForm1;\n" +
+                "implementation\n" +
+                "{$R *.dfm}\n" +
+                "procedure TForm1.Button1Click(Sender: TObject);\n" +
+                "begin\n" +
+                "  Button1.Caption := 'Clicked';\n" +
+                "end;\n" +
+                "end.\n", binDfm);
+            Check("bindfm: codegen caption and wiring",
+                binForm.Contains("this.Caption = \"Calc\";") &&
+                binForm.Contains("this.Button1.Caption = \"Add\";") &&
+                binForm.Contains("this.Button1.OnClick = Button1Click;"));
+            Check("bindfm: codegen nested in unknown container",
+                binForm.Contains("this.Edit1 = new TEdit();") &&
+                binForm.Contains("unsupported component GroupBox1"));
 
             // .dpr parsing with form comment
             DprModel dpr = DprModel.Parse(
