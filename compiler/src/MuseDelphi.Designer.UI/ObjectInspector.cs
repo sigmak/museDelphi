@@ -18,7 +18,7 @@ namespace MuseDelphi.Designer.UI
         private static readonly string[] CommonProperties =
         {
             "Caption", "Text", "Left", "Top", "Width", "Height",
-            "Visible", "Enabled"
+            "Visible", "Enabled", "Locked"
         };
 
         private readonly DataGridView _grid = new DataGridView();
@@ -83,6 +83,38 @@ namespace MuseDelphi.Designer.UI
             }
         }
 
+        /// <summary>
+        /// Show a multiple selection: common properties only, with
+        /// the shared value or blank when they differ. Editing
+        /// raises PropertyEdited as usual; the shell applies it to
+        /// the whole selection. A single node delegates to ShowNode.
+        /// </summary>
+        public void ShowNodes(List<DfmNode> nodes)
+        {
+            if (nodes == null || nodes.Count <= 1)
+            {
+                ShowNode(nodes != null && nodes.Count == 1
+                    ? nodes[0] : null);
+                return;
+            }
+            _node = nodes[nodes.Count - 1];
+            _grid.Rows.Clear();
+            _header.Text = nodes.Count + " components selected";
+            foreach (string name in CommonProperties)
+            {
+                string shared = null;
+                bool differ = false;
+                foreach (DfmNode node in nodes)
+                {
+                    string raw = node.GetProperty(name);
+                    if (shared == null && !differ) shared = raw;
+                    else if (raw != shared) differ = true;
+                }
+                _grid.Rows.Add(name,
+                    differ ? "" : DisplayValue(name, shared));
+            }
+        }
+
         /// <summary>Show string properties unquoted for editing.</summary>
         private static string DisplayValue(string name, string raw)
         {
@@ -126,6 +158,8 @@ namespace MuseDelphi.Designer.UI
             else if (string.Equals(name, "Visible",
                          StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(name, "Enabled",
+                         StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(name, "Locked",
                          StringComparison.OrdinalIgnoreCase))
                 raw = string.Equals(raw, "True",
                     StringComparison.OrdinalIgnoreCase) ? "True" : "False";

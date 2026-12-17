@@ -951,6 +951,114 @@ namespace MuseDelphi.Conformance
                 canvas.Selected == button1 &&
                 !canvas.Select("NoSuchControl"));
 
+            // Designer editing batch (stage 3 second batch)
+            DesignerSession edit = DesignerSession.NewForm();
+            DfmNode editB1 = edit.AddControl("TButton", 16, 16);
+            DfmNode editB2 = edit.AddControl("TButton", 16, 64);
+            DfmNode editE1 = edit.AddControl("TEdit", 160, 16);
+            edit.SelectNode(editB1);
+            edit.ToggleSelection(editB2);
+            Check("designer: multi select toggle",
+                edit.SelectionCount == 2 &&
+                edit.Selected == editB2 &&
+                edit.IsSelected(editB1));
+            edit.ToggleSelection(editB2);
+            Check("designer: rubber band select",
+                edit.SelectInRectangle(edit.Root, 0, 0, 120, 120,
+                    false) == 2 &&
+                edit.SelectionCount == 2 &&
+                !edit.IsSelected(editE1));
+            edit.MoveSelectionBy(8, 8);
+            Check("designer: group move",
+                editB1.GetProperty("Left") == "24" &&
+                editB1.GetProperty("Top") == "24" &&
+                editB2.GetProperty("Left") == "24" &&
+                editB2.GetProperty("Top") == "72");
+            edit.BeginTransaction();
+            edit.MoveSelectionBy(8, 0);
+            edit.MoveSelectionBy(8, 0);
+            edit.EndTransaction();
+            Check("designer: transaction is one undo step",
+                editB1.GetProperty("Left") == "40" &&
+                edit.Undo() &&
+                editB1.GetProperty("Left") == "24" &&
+                edit.Redo() &&
+                editB1.GetProperty("Left") == "40");
+
+            DesignerSession align = DesignerSession.NewForm();
+            DfmNode alignA = align.AddControl("TButton", 16, 16);
+            DfmNode alignB = align.AddControl("TButton", 64, 64);
+            DfmNode alignC = align.AddControl("TButton", 160, 16);
+            align.SelectAll();
+            Check("designer: align left to primary",
+                align.AlignSelection(AlignMode.Left) &&
+                alignA.GetProperty("Left") == "160" &&
+                alignB.GetProperty("Left") == "160");
+            Check("designer: undo and redo align",
+                align.Undo() &&
+                alignA.GetProperty("Left") == "16" &&
+                align.Redo() &&
+                alignA.GetProperty("Left") == "160");
+            Check("designer: align top",
+                align.AlignSelection(AlignMode.Top) &&
+                alignB.GetProperty("Top") == "16");
+            DfmNode alignEdit = align.AddControl("TEdit", 16, 128);
+            align.SelectNode(alignA);
+            align.AddToSelection(alignEdit);
+            Check("designer: make same width",
+                align.MakeSameSize(true, false) &&
+                alignA.GetProperty("Width") == "121" &&
+                alignA.GetProperty("Height") == "25");
+
+            DesignerSession spread = DesignerSession.NewForm();
+            spread.AddControl("TButton", 16, 16);
+            DfmNode spreadMid = spread.AddControl("TButton", 40, 16);
+            spread.AddControl("TButton", 240, 16);
+            spread.SelectAll();
+            Check("designer: distribute horizontally",
+                spread.DistributeSelection(true) &&
+                spreadMid.GetProperty("Left") == "128");
+
+            edit.SelectNode(editB1);
+            string clipboard = edit.CopySelection();
+            Check("designer: copy and paste renames",
+                clipboard != null &&
+                clipboard.StartsWith(
+                    DesignerSession.ClipboardMarker) &&
+                edit.Paste(clipboard) == 1 &&
+                edit.Selected.Name == "Button3" &&
+                edit.Selected.GetProperty("Left") == "56");
+            Check("designer: duplicate",
+                edit.DuplicateSelection() &&
+                edit.Selected.Name == "Button4");
+            string cut = edit.CutSelection();
+            Check("designer: cut removes",
+                cut != null && edit.Root.Find("Button4") == null &&
+                edit.Paste("not a fragment") == 0);
+
+            edit.SelectNode(editB1);
+            edit.ToggleLockSelection();
+            string lockedLeft = editB1.GetProperty("Left");
+            edit.MoveSelected(200, 200);
+            Check("designer: locked cannot move or delete",
+                edit.IsLocked(editB1) &&
+                editB1.GetProperty("Left") == lockedLeft &&
+                !edit.DeleteSelected());
+            edit.ToggleLockSelection();
+            Check("designer: unlock",
+                !edit.IsLocked(editB1) && edit.DeleteSelected());
+
+            DesignerSession order = DesignerSession.NewForm();
+            DfmNode orderA = order.AddControl("TButton", 16, 16);
+            order.AddControl("TButton", 16, 64);
+            order.AddControl("TButton", 16, 112);
+            order.SelectNode(orderA);
+            Check("designer: bring to front and send to back",
+                order.BringSelectionToFront() &&
+                order.Root.Children[2] == orderA &&
+                order.SendSelectionToBack() &&
+                order.Root.Children[0] == orderA);
+
             // IDE core build command
             string cmd = BuildCommandBuilder.BuildCommand(
                 "musedelphic", "C:\\proj\\App.dpr", "out");

@@ -12,13 +12,19 @@ namespace MuseDelphi.Designer.UI
     /// controls (approximations; non-visual and unknown components
     /// become name-plate boxes) and edits it through DesignerSession.
     ///
-    /// Mouse state machine, kept deliberately simple:
-    /// MouseDown decides the mode (place / move / resize / select),
-    /// MouseMove updates the dragged control live, MouseUp commits
-    /// the final bounds to the session. Handlers are attached to
-    /// every rendered control, so clicking a child selects it even
-    /// inside a container. Delete removes the selection, arrow
-    /// keys nudge it by one grid step (Shift: 1px).
+    /// Mouse state machine, kept deliberately explicit:
+    /// MouseDown decides the mode (place / move group / resize via
+    /// one of 8 handles / rubber-band / toggle-select), MouseMove
+    /// updates the dragged controls live, MouseUp commits to the
+    /// session inside one undo transaction. Handlers are attached
+    /// to every rendered control, so clicking a child selects it
+    /// even inside a container. Shift/Ctrl-click toggles selection,
+    /// dragging empty form area rubber-band selects, right-click
+    /// opens the editing context menu.
+    ///
+    /// Keyboard: Ctrl+Z/Y undo/redo, Ctrl+C/X/V copy/cut/paste,
+    /// Ctrl+D duplicate, Ctrl+A select all, Delete, arrow keys
+    /// nudge the selection by one grid step (Shift: 1px).
     /// </summary>
     public class DesignCanvas : UserControl
     {
@@ -29,19 +35,30 @@ namespace MuseDelphi.Designer.UI
         private readonly Dictionary<DfmNode, Control> _controls =
             new Dictionary<DfmNode, Control>();
 
-        private enum DragMode { None, Move, Resize }
+        private enum DragMode { None, Move, Resize, RubberBand }
         private DragMode _mode = DragMode.None;
         private Control _dragControl;
         private Point _dragStartScreen;
         private Rectangle _dragStartBounds;
+        private readonly Dictionary<Control, Rectangle> _groupStart =
+            new Dictionary<Control, Rectangle>();
+        private int _handle; // 0..7 = NW,N,NE,E,SE,S,SW,W
+        private Point _bandStartSurface;
+        private Rectangle _bandScreen;
+        private bool _bandDrawn;
 
         /// <summary>Palette class waiting for a placement click.</summary>
         public string PendingClass;
+
+        /// <summary>Draw the 8px grid dots on the form surface.</summary>
+        public bool ShowGrid = true;
 
         /// <summary>Selection changed (inspector should refresh).</summary>
         public event EventHandler SelectionChanged;
         /// <summary>Model edited (title/inspector should refresh).</summary>
         public event EventHandler ModelChanged;
+        /// <summary>Mouse moved; argument is surface coordinates.</summary>
+        public event EventHandler<Point> MousePositionChanged;
 
         public DesignCanvas()
         {
@@ -64,6 +81,7 @@ namespace MuseDelphi.Designer.UI
             _nodes.Clear();
             _controls.Clear();
             _surface = null;
+            _mode = DragMode.None;
             if (_session == null) return;
 
             DfmNode root = _session.Root;
@@ -74,10 +92,7 @@ namespace MuseDelphi.Designer.UI
             _surface.BackColor = SystemColors.Control;
             _surface.BorderStyle = BorderStyle.FixedSingle;
             Register(_surface, root);
-            _surface.Paint += delegate(object sender, PaintEventArgs e)
-            {
-                DrawSelection(e.Graphics, _surface);
-            };
+            _surface.Paint += OnSurfacePaint;
             foreach (DfmNode child in root.Children)
                 _surface.Controls.Add(RenderNode(child));
             Controls.Add(_surface);
@@ -229,11 +244,25 @@ namespace MuseDelphi.Designer.UI
 
         private void OnControlMouseDown(object sender, MouseEventArgs e)
         {
-            if (_session == null || e.Button != MouseButtons.Left) return;
+            if (_session == null) return;
             var control = (Control)sender;
             DfmNode node;
             if (!_nodes.TryGetValue(control, out node)) return;
             Focus();
+            ReportMouse(control, e.Location);
+
+            if (e.Button == MouseButtons.Right)
+            {
+                if (!_session.IsSelected(node) && node != _session.Root)
+                {
+                    _session.SelectNode(node);
+                    RaiseSelection();
+                    InvalidateSelection();
+                }
+                ShowContextMenu(control, e.Location);
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
 
             if (PendingClass != null)
             {
@@ -257,71 +286,268 @@ namespace MuseDelphi.Designer.UI
                 return;
             }
 
-            _session.SelectNode(node);
+            bool additive = (ModifierKeys & (Keys.Shift | Keys.Control)) != 0;
+            if (additive && node != _session.Root)
+            {
+                _session.ToggleSelection(node);
+                RaiseSelection();
+                InvalidateSelection();
+                return;
+            }
+
+            if (node == _session.Root && additive)
+            {
+                // Shift-drag on empty form area: additive band,
+                // keep the current selection.
+                _mode = DragMode.RubberBand;
+                _dragControl = control;
+                _bandStartSurface = e.Location;
+                _bandDrawn = false;
+                control.Capture = true;
+                return;
+            }
+            if (!_session.IsSelected(node) || node == _session.Root)
+                _session.SelectNode(node);
+            else
+                _session.AddToSelection(node); // make it primary
             RaiseSelection();
             InvalidateSelection();
-            bool nearCorner =
-                e.X >= control.Width - 10 && e.Y >= control.Height - 10;
-            if (node == _session.Root && !nearCorner) return;
+            // Resize handles of the primary selection take priority.
+            int handle = HitHandle(control, node, e.Location);
+
+            if (node == _session.Root && handle < 0)
+            {
+                // Dragging empty form area: rubber-band selection.
+                _mode = DragMode.RubberBand;
+                _dragControl = control;
+                _bandStartSurface = e.Location;
+                _bandDrawn = false;
+                control.Capture = true;
+                return;
+            }
+            if (_session.IsLocked(node)) return;
 
             _dragControl = control;
             _dragStartScreen = control.PointToScreen(e.Location);
             _dragStartBounds = control.Bounds;
-            _mode = nearCorner ? DragMode.Resize : DragMode.Move;
+            _groupStart.Clear();
+            foreach (DfmNode selected in _session.EffectiveSelection())
+            {
+                Control selectedControl;
+                if (_controls.TryGetValue(selected, out selectedControl))
+                    _groupStart[selectedControl] = selectedControl.Bounds;
+            }
+            _handle = handle;
+            _mode = handle >= 0 ? DragMode.Resize : DragMode.Move;
+            _session.BeginTransaction();
             control.Capture = true;
+        }
+
+        /// <summary>
+        /// Which of the 8 handles (0..7 = NW,N,NE,E,SE,S,SW,W) the
+        /// point hits on the primary selection, or -1. Handles are
+        /// hit-tested inside the control's edge band so the mouse
+        /// event lands on the control itself.
+        /// </summary>
+        private int HitHandle(Control control, DfmNode node, Point at)
+        {
+            if (node != _session.Selected || _session.IsLocked(node))
+                return -1;
+            const int band = 7;
+            bool left = at.X < band;
+            bool right = at.X >= control.Width - band;
+            bool top = at.Y < band;
+            bool bottom = at.Y >= control.Height - band;
+            if (top && left) return 0;
+            if (top && right) return 2;
+            if (bottom && right) return 4;
+            if (bottom && left) return 6;
+            if (top) return 1;
+            if (right) return 3;
+            if (bottom) return 5;
+            if (left) return 7;
+            return -1;
         }
 
         private void OnControlMouseMove(object sender, MouseEventArgs e)
         {
-            if (_mode == DragMode.None || _dragControl == null) return;
             var control = (Control)sender;
+            ReportMouse(control, e.Location);
+            if (_mode == DragMode.None || _dragControl == null) return;
             Point now = control.PointToScreen(e.Location);
+
+            if (_mode == DragMode.RubberBand)
+            {
+                Point current = _surface.PointToClient(now);
+                var rect = Rectangle.FromLTRB(
+                    Math.Min(_bandStartSurface.X, current.X),
+                    Math.Min(_bandStartSurface.Y, current.Y),
+                    Math.Max(_bandStartSurface.X, current.X),
+                    Math.Max(_bandStartSurface.Y, current.Y));
+                DrawBand(rect);
+                return;
+            }
+
             int dx = now.X - _dragStartScreen.X;
             int dy = now.Y - _dragStartScreen.Y;
             if (_mode == DragMode.Move)
             {
-                _dragControl.Location = new Point(
-                    Math.Max(0, _session.Snap(_dragStartBounds.X + dx)),
-                    Math.Max(0, _session.Snap(_dragStartBounds.Y + dy)));
+                // Snap by the primary, move the group together.
+                int snappedDx = _session.Snap(_dragStartBounds.X + dx) -
+                    _dragStartBounds.X;
+                int snappedDy = _session.Snap(_dragStartBounds.Y + dy) -
+                    _dragStartBounds.Y;
+                foreach (KeyValuePair<Control, Rectangle> entry
+                         in _groupStart)
+                {
+                    DfmNode node;
+                    if (_nodes.TryGetValue(entry.Key, out node) &&
+                        _session.IsLocked(node)) continue;
+                    entry.Key.Location = new Point(
+                        Math.Max(0, entry.Value.X + snappedDx),
+                        Math.Max(0, entry.Value.Y + snappedDy));
+                }
             }
             else
             {
-                _dragControl.Size = new Size(
-                    Math.Max(DesignerSession.GridSize,
-                        _session.Snap(_dragStartBounds.Width + dx)),
-                    Math.Max(DesignerSession.GridSize,
-                        _session.Snap(_dragStartBounds.Height + dy)));
+                _dragControl.Bounds = ResizedBounds(dx, dy);
+                if (_dragControl == _surface)
+                    _surface.Size = _dragControl.Size;
             }
             InvalidateSelection();
+        }
+
+        private Rectangle ResizedBounds(int dx, int dy)
+        {
+            Rectangle b = _dragStartBounds;
+            int left = b.Left, top = b.Top;
+            int right = b.Right, bottom = b.Bottom;
+            bool moveLeft = _handle == 0 || _handle == 6 || _handle == 7;
+            bool moveRight = _handle == 2 || _handle == 3 || _handle == 4;
+            bool moveTop = _handle == 0 || _handle == 1 || _handle == 2;
+            bool moveBottom = _handle == 4 || _handle == 5 || _handle == 6;
+            if (moveLeft) left = _session.Snap(b.Left + dx);
+            if (moveRight) right = _session.Snap(b.Right + dx);
+            if (moveTop) top = _session.Snap(b.Top + dy);
+            if (moveBottom) bottom = _session.Snap(b.Bottom + dy);
+            if (right - left < DesignerSession.GridSize)
+            {
+                if (moveLeft) left = right - DesignerSession.GridSize;
+                else right = left + DesignerSession.GridSize;
+            }
+            if (bottom - top < DesignerSession.GridSize)
+            {
+                if (moveTop) top = bottom - DesignerSession.GridSize;
+                else bottom = top + DesignerSession.GridSize;
+            }
+            return Rectangle.FromLTRB(
+                Math.Max(0, left), Math.Max(0, top), right, bottom);
         }
 
         private void OnControlMouseUp(object sender, MouseEventArgs e)
         {
             if (_mode == DragMode.None || _dragControl == null) return;
+            var control = (Control)sender;
+
+            if (_mode == DragMode.RubberBand)
+            {
+                EraseBand();
+                Point current = _surface.PointToClient(
+                    control.PointToScreen(e.Location));
+                var rect = Rectangle.FromLTRB(
+                    Math.Min(_bandStartSurface.X, current.X),
+                    Math.Min(_bandStartSurface.Y, current.Y),
+                    Math.Max(_bandStartSurface.X, current.X),
+                    Math.Max(_bandStartSurface.Y, current.Y));
+                bool additive =
+                    (ModifierKeys & (Keys.Shift | Keys.Control)) != 0;
+                if (rect.Width < 4 && rect.Height < 4)
+                    _session.SelectNode(_session.Root);
+                else
+                    _session.SelectInRectangle(_session.Root,
+                        rect.X, rect.Y, rect.Width, rect.Height,
+                        additive);
+                _mode = DragMode.None;
+                _dragControl.Capture = false;
+                _dragControl = null;
+                RaiseSelection();
+                InvalidateSelection();
+                return;
+            }
+
             if (_mode == DragMode.Move)
-                _session.MoveSelected(
-                    _dragControl.Left, _dragControl.Top);
+            {
+                int dx = _dragControl.Left - _dragStartBounds.X;
+                int dy = _dragControl.Top - _dragStartBounds.Y;
+                bool snap = _session.SnapEnabled;
+                _session.SnapEnabled = false; // already snapped live
+                _session.MoveSelectionBy(dx, dy);
+                _session.SnapEnabled = snap;
+            }
             else
-                _session.ResizeSelected(
-                    _dragControl.Width, _dragControl.Height);
+            {
+                bool snap = _session.SnapEnabled;
+                _session.SnapEnabled = false;
+                _session.SetSelectedBounds(_dragControl.Left,
+                    _dragControl.Top, _dragControl.Width,
+                    _dragControl.Height);
+                _session.SnapEnabled = snap;
+            }
+            _session.EndTransaction();
             _mode = DragMode.None;
             _dragControl.Capture = false;
             _dragControl = null;
-            InvalidateSelection();
+            Rebuild();
+            RaiseSelection();
             RaiseModel();
+        }
+
+        private void DrawBand(Rectangle surfaceRect)
+        {
+            EraseBand();
+            _bandScreen = _surface.RectangleToScreen(surfaceRect);
+            ControlPaint.DrawReversibleFrame(_bandScreen,
+                Color.DodgerBlue, FrameStyle.Dashed);
+            _bandDrawn = true;
+        }
+
+        private void EraseBand()
+        {
+            if (!_bandDrawn) return;
+            ControlPaint.DrawReversibleFrame(_bandScreen,
+                Color.DodgerBlue, FrameStyle.Dashed);
+            _bandDrawn = false;
+        }
+
+        private void ReportMouse(Control control, Point at)
+        {
+            if (MousePositionChanged == null || _surface == null) return;
+            MousePositionChanged(this, _surface.PointToClient(
+                control.PointToScreen(at)));
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             Focus();
-            if (_session != null && PendingClass == null)
+            if (_session != null && PendingClass == null &&
+                e.Button == MouseButtons.Left)
             {
                 _session.SelectNode(_session.Root);
                 RaiseSelection();
                 InvalidateSelection();
             }
         }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (MousePositionChanged != null && _surface != null)
+                MousePositionChanged(this,
+                    _surface.PointToClient(PointToScreen(e.Location)));
+        }
+
+        // ---- keyboard ----
 
         protected override bool IsInputKey(Keys keyData)
         {
@@ -335,47 +561,245 @@ namespace MuseDelphi.Designer.UI
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (_session == null || _session.Selected == null) return;
-            DfmNode node = _session.Selected;
+            if (_session == null) return;
+            bool ctrl = (e.Modifiers & Keys.Control) != 0;
+
+            if (ctrl)
+            {
+                bool handled = true;
+                switch (e.KeyCode)
+                {
+                    case Keys.Z: Undo(); break;
+                    case Keys.Y: Redo(); break;
+                    case Keys.C: CopyToClipboard(false); break;
+                    case Keys.X: CopyToClipboard(true); break;
+                    case Keys.V: PasteFromClipboard(); break;
+                    case Keys.D: Duplicate(); break;
+                    case Keys.A:
+                        _session.SelectAll();
+                        RaiseSelection();
+                        InvalidateSelection();
+                        break;
+                    default: handled = false; break;
+                }
+                if (handled) e.Handled = true;
+                return;
+            }
+
             if (e.KeyCode == Keys.Delete)
             {
-                if (_session.DeleteSelected())
-                {
-                    Rebuild();
-                    RaiseSelection();
-                    RaiseModel();
-                }
+                if (_session.DeleteSelected()) RefreshAfterEdit();
                 e.Handled = true;
                 return;
             }
-            if (node == _session.Root) return;
             int step = e.Shift ? 1 : DesignerSession.GridSize;
-            int left = IntProp(node, "Left", 0);
-            int top = IntProp(node, "Top", 0);
-            bool moved = true;
+            int dx = 0, dy = 0;
             switch (e.KeyCode)
             {
-                case Keys.Left: left -= step; break;
-                case Keys.Right: left += step; break;
-                case Keys.Up: top -= step; break;
-                case Keys.Down: top += step; break;
-                default: moved = false; break;
+                case Keys.Left: dx = -step; break;
+                case Keys.Right: dx = step; break;
+                case Keys.Up: dy = -step; break;
+                case Keys.Down: dy = step; break;
+                default: return;
             }
-            if (!moved) return;
             bool snap = _session.SnapEnabled;
             if (e.Shift) _session.SnapEnabled = false;
-            _session.MoveSelected(Math.Max(0, left), Math.Max(0, top));
+            _session.MoveSelectionBy(dx, dy);
             _session.SnapEnabled = snap;
-            Control control;
-            if (_controls.TryGetValue(node, out control))
-                control.Location = new Point(
-                    IntProp(node, "Left", 0), IntProp(node, "Top", 0));
-            InvalidateSelection();
+            Rebuild();
+            RaiseSelection();
             RaiseModel();
             e.Handled = true;
         }
 
+        // ---- editing commands (keyboard, menu, toolbar) ----
+
+        public void Undo()
+        {
+            if (_session != null && _session.Undo()) RefreshAfterEdit();
+        }
+
+        public void Redo()
+        {
+            if (_session != null && _session.Redo()) RefreshAfterEdit();
+        }
+
+        public void CopyToClipboard(bool cut)
+        {
+            if (_session == null) return;
+            string text = cut
+                ? _session.CutSelection() : _session.CopySelection();
+            if (text != null)
+            {
+                try { Clipboard.SetText(text); }
+                catch { /* clipboard busy; ignore */ }
+            }
+            if (cut) RefreshAfterEdit();
+        }
+
+        public void PasteFromClipboard()
+        {
+            if (_session == null) return;
+            string text = null;
+            try
+            {
+                if (Clipboard.ContainsText()) text = Clipboard.GetText();
+            }
+            catch { /* clipboard busy; ignore */ }
+            if (text != null && _session.Paste(text) > 0)
+                RefreshAfterEdit();
+        }
+
+        public void Duplicate()
+        {
+            if (_session != null && _session.DuplicateSelection())
+                RefreshAfterEdit();
+        }
+
+        public void Align(AlignMode mode)
+        {
+            if (_session != null && _session.AlignSelection(mode))
+                RefreshAfterEdit();
+        }
+
+        public void MakeSameSize(bool width, bool height)
+        {
+            if (_session != null &&
+                _session.MakeSameSize(width, height))
+                RefreshAfterEdit();
+        }
+
+        public void Distribute(bool horizontal)
+        {
+            if (_session != null &&
+                _session.DistributeSelection(horizontal))
+                RefreshAfterEdit();
+        }
+
+        private void RefreshAfterEdit()
+        {
+            Rebuild();
+            RaiseSelection();
+            RaiseModel();
+        }
+
+        private void ShowContextMenu(Control control, Point at)
+        {
+            var menu = new ContextMenuStrip();
+            bool hasSelection =
+                _session.EffectiveSelection().Count > 0;
+            AddItem(menu, "Copy\tCtrl+C", hasSelection,
+                delegate { CopyToClipboard(false); });
+            AddItem(menu, "Cut\tCtrl+X", hasSelection,
+                delegate { CopyToClipboard(true); });
+            AddItem(menu, "Paste\tCtrl+V", true,
+                delegate { PasteFromClipboard(); });
+            AddItem(menu, "Duplicate\tCtrl+D", hasSelection,
+                delegate { Duplicate(); });
+            AddItem(menu, "Delete\tDel", hasSelection, delegate
+            {
+                if (_session.DeleteSelected()) RefreshAfterEdit();
+            });
+            menu.Items.Add(new ToolStripSeparator());
+
+            var align = new ToolStripMenuItem("Align");
+            align.Enabled = hasSelection;
+            AddSubItem(align, "Left",
+                delegate { Align(AlignMode.Left); });
+            AddSubItem(align, "Center",
+                delegate { Align(AlignMode.Center); });
+            AddSubItem(align, "Right",
+                delegate { Align(AlignMode.Right); });
+            AddSubItem(align, "Top",
+                delegate { Align(AlignMode.Top); });
+            AddSubItem(align, "Middle",
+                delegate { Align(AlignMode.Middle); });
+            AddSubItem(align, "Bottom",
+                delegate { Align(AlignMode.Bottom); });
+            menu.Items.Add(align);
+
+            var size = new ToolStripMenuItem("Make Same Size");
+            size.Enabled = hasSelection;
+            AddSubItem(size, "Width",
+                delegate { MakeSameSize(true, false); });
+            AddSubItem(size, "Height",
+                delegate { MakeSameSize(false, true); });
+            AddSubItem(size, "Both",
+                delegate { MakeSameSize(true, true); });
+            menu.Items.Add(size);
+
+            var distribute = new ToolStripMenuItem("Distribute");
+            distribute.Enabled = hasSelection;
+            AddSubItem(distribute, "Horizontally",
+                delegate { Distribute(true); });
+            AddSubItem(distribute, "Vertically",
+                delegate { Distribute(false); });
+            menu.Items.Add(distribute);
+            menu.Items.Add(new ToolStripSeparator());
+
+            AddItem(menu, "Bring to Front", hasSelection, delegate
+            {
+                if (_session.BringSelectionToFront())
+                    RefreshAfterEdit();
+            });
+            AddItem(menu, "Send to Back", hasSelection, delegate
+            {
+                if (_session.SendSelectionToBack())
+                    RefreshAfterEdit();
+            });
+            AddItem(menu, "Lock / Unlock", hasSelection, delegate
+            {
+                if (_session.ToggleLockSelection())
+                    RefreshAfterEdit();
+            });
+            menu.Items.Add(new ToolStripSeparator());
+            AddItem(menu, "Select All\tCtrl+A", true, delegate
+            {
+                _session.SelectAll();
+                RaiseSelection();
+                InvalidateSelection();
+            });
+            menu.Show(control, at);
+        }
+
+        private static void AddItem(ContextMenuStrip menu, string text,
+            bool enabled, EventHandler handler)
+        {
+            var item = new ToolStripMenuItem(text);
+            item.Enabled = enabled;
+            item.Click += handler;
+            menu.Items.Add(item);
+        }
+
+        private static void AddSubItem(ToolStripMenuItem parent,
+            string text, EventHandler handler)
+        {
+            var item = new ToolStripMenuItem(text);
+            item.Click += handler;
+            parent.DropDownItems.Add(item);
+        }
+
         // ---- selection drawing ----
+
+        private void OnSurfacePaint(object sender, PaintEventArgs e)
+        {
+            if (ShowGrid) DrawGridDots(e.Graphics);
+            DrawSelection(e.Graphics, _surface);
+        }
+
+        private void DrawGridDots(Graphics graphics)
+        {
+            using (var brush = new SolidBrush(
+                       SystemColors.ControlDark))
+            {
+                for (int x = DesignerSession.GridSize;
+                     x < _surface.Width; x += DesignerSession.GridSize)
+                    for (int y = DesignerSession.GridSize;
+                         y < _surface.Height;
+                         y += DesignerSession.GridSize)
+                        graphics.FillRectangle(brush, x, y, 1, 1);
+            }
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -388,26 +812,71 @@ namespace MuseDelphi.Designer.UI
 
         private void DrawSelection(Graphics graphics, Control host)
         {
-            if (_session == null || _session.Selected == null) return;
-            Control control;
-            if (!_controls.TryGetValue(_session.Selected, out control))
-                return;
-            if (host == _surface && control == _surface) return;
-            Rectangle bounds = host.RectangleToClient(
-                control.RectangleToScreen(control.ClientRectangle));
-            bounds.Inflate(3, 3);
-            using (var pen = new Pen(Color.DodgerBlue, 2))
-                graphics.DrawRectangle(pen, bounds);
-            // South-east resize handle.
-            var handle = new Rectangle(
-                bounds.Right - 4, bounds.Bottom - 4, 8, 8);
-            graphics.FillRectangle(Brushes.DodgerBlue, handle);
+            if (_session == null) return;
+            foreach (DfmNode node in _session.Selection)
+            {
+                Control control;
+                if (!_controls.TryGetValue(node, out control)) continue;
+                if (host == _surface && control == _surface) continue;
+                if (host != _surface && control != _surface) continue;
+                Rectangle bounds = host.RectangleToClient(
+                    control.RectangleToScreen(control.ClientRectangle));
+                bounds.Inflate(3, 3);
+                bool primary = node == _session.Selected;
+                bool locked = _session.IsLocked(node);
+                Color color = locked ? Color.Gray : Color.DodgerBlue;
+                using (var pen = new Pen(color, primary ? 2 : 1))
+                {
+                    if (!primary)
+                        pen.DashStyle =
+                            System.Drawing.Drawing2D.DashStyle.Dash;
+                    graphics.DrawRectangle(pen, bounds);
+                }
+                if (primary)
+                {
+                    foreach (Rectangle handle in HandleRects(bounds))
+                    {
+                        graphics.FillRectangle(
+                            locked ? Brushes.Gray : Brushes.DodgerBlue,
+                            handle);
+                    }
+                }
+                if (locked)
+                {
+                    graphics.DrawString("Locked",
+                        SystemFonts.SmallCaptionFont, Brushes.Gray,
+                        bounds.Left, bounds.Top - 13);
+                }
+            }
+        }
+
+        private static Rectangle[] HandleRects(Rectangle b)
+        {
+            int midX = (b.Left + b.Right) / 2;
+            int midY = (b.Top + b.Bottom) / 2;
+            return new[]
+            {
+                new Rectangle(b.Left - 3, b.Top - 3, 7, 7),
+                new Rectangle(midX - 3, b.Top - 3, 7, 7),
+                new Rectangle(b.Right - 4, b.Top - 3, 7, 7),
+                new Rectangle(b.Right - 4, midY - 3, 7, 7),
+                new Rectangle(b.Right - 4, b.Bottom - 4, 7, 7),
+                new Rectangle(midX - 3, b.Bottom - 4, 7, 7),
+                new Rectangle(b.Left - 3, b.Bottom - 4, 7, 7),
+                new Rectangle(b.Left - 3, midY - 3, 7, 7)
+            };
         }
 
         private void InvalidateSelection()
         {
             Invalidate();
             if (_surface != null) _surface.Invalidate();
+        }
+
+        /// <summary>Redraw after a grid/snap toggle.</summary>
+        public void RefreshCanvas()
+        {
+            InvalidateSelection();
         }
 
         private void RaiseSelection()

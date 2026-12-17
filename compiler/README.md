@@ -44,11 +44,18 @@ src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드
                               + Shims(musedelphic.shims.json 선언 로딩)
 src/musedelphic/              커맨드 라인 컴파일러 (.dpr/.pas, --emit-cs)
 src/MuseDelphi.Designer.Core/ 헤드리스 디자이너 세션 (DFM 모델 편집:
-                              추가/이동/크기/삭제/속성/이름/스냅/저장)
-src/MuseDelphi.Designer.UI/   디자인 캔버스(선택/드래그/크기 조절/
-                              팔레트 배치), 팔레트, Object Inspector
+                              다중 선택/러버밴드, 추가/그룹 이동/크기/
+                              삭제/속성/이름/스냅, undo/redo, 정렬/
+                              같은 크기/분배, 복사/붙여넣기/복제,
+                              잠금, 앞/뒤 순서, 텍스트 DFM 저장)
+src/MuseDelphi.Designer.UI/   디자인 캔버스(8방향 핸들, 그룹 드래그,
+                              러버밴드, 그리드 점, 컨텍스트 메뉴,
+                              단축키, 팔레트 배치), 팔레트,
+                              Object Inspector(다중 선택 공통 속성)
 src/MuseDelphi.Designer/      디자이너 단독 셸 (Windows): DFM 열기
-                              (텍스트/바이너리)/편집/텍스트 DFM 저장
+                              (텍스트/바이너리)/편집/텍스트 DFM 저장,
+                              툴바(undo/redo/정렬/스냅/그리드),
+                              상태 표시줄
 src/MuseDelphi.IDE.Core/      헤드리스 IDE 코어 (.dpr 프로젝트 모델,
                               최근 프로젝트, 빌드 명령 구성)
 src/MuseDelphi.IDE/           IDE 셸 (Windows, 최소)

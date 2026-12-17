@@ -8,12 +8,14 @@ using MuseDelphi.Designer.UI;
 namespace MuseDelphi.Designer
 {
     /// <summary>
-    /// Designer shell (roadmap stage 3, first batch): open a .dfm
-    /// (text or binary), edit it on the canvas with palette and
-    /// Object Inspector, save back as text DFM. With no argument it
+    /// Designer shell (roadmap stage 3): open a .dfm (text or
+    /// binary), edit it on the canvas with palette and Object
+    /// Inspector, save back as text DFM. With no argument it
     /// starts from a blank form; with a .dfm path it opens that
-    /// file. Event-handler stubs and .pas linking are the next
-    /// batch.
+    /// file. Editing includes multiple selection, rubber band,
+    /// 8-direction handles, undo/redo, alignment, clipboard,
+    /// locking, and z-order. Event-handler stubs and .pas linking
+    /// are the next batch.
     /// </summary>
     internal static class Program
     {
@@ -36,6 +38,11 @@ namespace MuseDelphi.Designer
             new ComponentPalette();
         private readonly ObjectInspector _inspector =
             new ObjectInspector();
+        private ToolStripButton _undoButton;
+        private ToolStripButton _redoButton;
+        private readonly ToolStripStatusLabel _statusLabel =
+            new ToolStripStatusLabel("Ready");
+        private System.Drawing.Point _mouseAt;
 
         public DesignerForm(string path)
         {
@@ -58,11 +65,40 @@ namespace MuseDelphi.Designer
                 if (_session != null)
                     _session.SnapEnabled = snapButton.Checked;
             };
+            _undoButton = new ToolStripButton("Undo");
+            _redoButton = new ToolStripButton("Redo");
+            _undoButton.Click += delegate { _canvas.Undo(); };
+            _redoButton.Click += delegate { _canvas.Redo(); };
+            var gridButton = new ToolStripButton("Grid");
+            gridButton.CheckOnClick = true;
+            gridButton.Checked = true;
+            gridButton.CheckedChanged += delegate
+            {
+                _canvas.ShowGrid = gridButton.Checked;
+                _canvas.RefreshCanvas();
+            };
             toolbar.Items.Add(openButton);
             toolbar.Items.Add(saveButton);
             toolbar.Items.Add(saveAsButton);
             toolbar.Items.Add(new ToolStripSeparator());
+            toolbar.Items.Add(_undoButton);
+            toolbar.Items.Add(_redoButton);
+            toolbar.Items.Add(new ToolStripSeparator());
+            AddAlignButton(toolbar, "Align Left", AlignMode.Left);
+            AddAlignButton(toolbar, "Center", AlignMode.Center);
+            AddAlignButton(toolbar, "Right", AlignMode.Right);
+            AddAlignButton(toolbar, "Top", AlignMode.Top);
+            AddAlignButton(toolbar, "Middle", AlignMode.Middle);
+            AddAlignButton(toolbar, "Bottom", AlignMode.Bottom);
+            toolbar.Items.Add(new ToolStripSeparator());
             toolbar.Items.Add(snapButton);
+            toolbar.Items.Add(gridButton);
+
+            var statusStrip = new StatusStrip();
+            _statusLabel.Spring = true;
+            _statusLabel.TextAlign =
+                System.Drawing.ContentAlignment.MiddleLeft;
+            statusStrip.Items.Add(_statusLabel);
 
             var split = new SplitContainer();
             split.Size = new System.Drawing.Size(1100, 660);
@@ -84,6 +120,7 @@ namespace MuseDelphi.Designer
             split.Panel2.Controls.Add(rightSplit);
 
             Controls.Add(split);
+            Controls.Add(statusStrip);
             Controls.Add(toolbar);
 
             _palette.ClassPicked += delegate(object sender, string className)
@@ -93,21 +130,31 @@ namespace MuseDelphi.Designer
             };
             _canvas.SelectionChanged += delegate
             {
-                _inspector.ShowNode(_session.Selected);
+                _inspector.ShowNodes(_session.Selection);
+                UpdateStatus();
             };
             _canvas.ModelChanged += delegate
             {
                 _palette.ClearPick();
-                _inspector.ShowNode(_session.Selected);
+                _inspector.ShowNodes(_session.Selection);
                 UpdateTitle();
+                UpdateStatus();
             };
+            _canvas.MousePositionChanged +=
+                delegate(object sender, System.Drawing.Point at)
+                {
+                    _mouseAt = at;
+                    UpdateStatus();
+                };
             _inspector.PropertyEdited +=
                 delegate(object sender, PropertyEditEventArgs e)
                 {
-                    _session.SetSelectedProperty(e.Name, e.RawValue);
+                    _session.SetPropertyForSelection(
+                        e.Name, e.RawValue);
                     _canvas.Rebuild();
-                    _inspector.ShowNode(_session.Selected);
+                    _inspector.ShowNodes(_session.Selection);
                     UpdateTitle();
+                    UpdateStatus();
                 };
             _inspector.NameEdited += delegate(object sender, string name)
             {
@@ -116,8 +163,9 @@ namespace MuseDelphi.Designer
                         "Name is empty or already in use: " + name,
                         "museDelphi Designer");
                 _canvas.Rebuild();
-                _inspector.ShowNode(_session.Selected);
+                _inspector.ShowNodes(_session.Selection);
                 UpdateTitle();
+                UpdateStatus();
             };
 
             if (path != null && File.Exists(path))
@@ -139,8 +187,53 @@ namespace MuseDelphi.Designer
             _filePath = path;
             _canvas.PendingClass = null;
             _canvas.SetSession(session);
-            _inspector.ShowNode(session.Selected);
+            _inspector.ShowNodes(session.Selection);
             UpdateTitle();
+            UpdateStatus();
+        }
+
+        private void AddAlignButton(ToolStrip toolbar, string text,
+            AlignMode mode)
+        {
+            var button = new ToolStripButton(text);
+            button.Click += delegate { _canvas.Align(mode); };
+            toolbar.Items.Add(button);
+        }
+
+        private void UpdateStatus()
+        {
+            if (_session == null) return;
+            if (_undoButton != null)
+                _undoButton.Enabled = _session.CanUndo;
+            if (_redoButton != null)
+                _redoButton.Enabled = _session.CanRedo;
+            string selection;
+            if (_session.SelectionCount > 1)
+            {
+                selection = _session.SelectionCount + " selected";
+            }
+            else if (_session.Selected != null)
+            {
+                var node = _session.Selected;
+                selection = node.Name + ": " + node.ClassName +
+                    "  Left=" + Prop(node, "Left") +
+                    " Top=" + Prop(node, "Top") +
+                    " Width=" + Prop(node, "Width") +
+                    " Height=" + Prop(node, "Height") +
+                    (_session.IsLocked(node) ? "  (locked)" : "");
+            }
+            else
+            {
+                selection = "No selection";
+            }
+            _statusLabel.Text = selection +
+                "    Mouse: " + _mouseAt.X + ", " + _mouseAt.Y;
+        }
+
+        private static string Prop(
+            MuseDelphi.Compiler.Core.DfmNode node, string name)
+        {
+            return node.GetProperty(name) ?? "-";
         }
 
         private void UpdateTitle()
