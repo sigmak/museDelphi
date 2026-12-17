@@ -84,7 +84,9 @@ namespace MuseDelphi.Compiler.Core
                 "Result", "Self", "this", "True", "False", "nil",
                 "Include", "Exclude", "SetLength", "Low", "High",
                 "VarToStr", "VarToStrDef", "VarIsNull", "VarIsEmpty",
-                "VarIsClear", "Supports", "Null", "Unassigned"
+                "VarIsClear", "Supports"
+                // Null/Unassigned are deliberately not builtins: ExprCode
+                // maps them to Variant.Null/Unassigned when undeclared.
             };
 
         public static string Generate(UnitNode unit, DfmNode dfm = null)
