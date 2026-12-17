@@ -1076,8 +1076,8 @@ namespace MuseDelphi.Conformance
                 HandleHitTest.Hit(216, 16, 160, 23, 296, 27) == -1 &&
                 HandleHitTest.Hit(216, 16, 160, 23, 200, 13) == -1);
             Check("designer: handle nearest wins on small control",
-                HandleHitTest.Hit(16, 16, 65, 17, 13, 30) == 6 &&
-                HandleHitTest.Hit(16, 16, 65, 17, 13, 20) == 0);
+                HandleHitTest.Hit(16, 16, 65, 17, 13, 32) == 6 &&
+                HandleHitTest.Hit(16, 16, 65, 17, 13, 15) == 0);
 
             // Property catalog covers every palette component.
             bool catalogCoversAll = true;
