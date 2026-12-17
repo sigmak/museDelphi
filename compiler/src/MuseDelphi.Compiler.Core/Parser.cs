@@ -17,6 +17,10 @@ namespace MuseDelphi.Compiler.Core
     {
         private readonly List<Token> _tokens;
         private int _pos;
+        // Interface names declared so far in this unit, so that
+        // class(IFoo) is not mistaken for a base class.
+        private readonly HashSet<string> _interfaceNames =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public Parser(string source)
         {
@@ -228,22 +232,77 @@ namespace MuseDelphi.Compiler.Core
             }
         }
 
+        // Type names are encoded as text for CodeGen:
+        //   dynamic array   -> "Elem[]"
+        //   static array    -> "arr[lo..hi;lo2..hi2]<Elem>"
+        //   set             -> "set<Elem>"
+        // Bounds keep their source text (number, $hex, 'c', const
+        // name, optionally signed) so CodeGen can emit offsets.
         private string ParseTypeName()
         {
+            if (MatchKeyword("set"))
+            {
+                ExpectKeyword("of");
+                // set of 1..10 / set of 'a'..'z': subrange element.
+                if (Peek.Kind == TokenKind.Number ||
+                    Peek.Kind == TokenKind.StringLiteral ||
+                    IsSymbol("-") || IsSymbol("+"))
+                {
+                    bool isChar = Peek.Kind == TokenKind.StringLiteral;
+                    ParseOrdinalBound();
+                    ExpectSymbol("..");
+                    ParseOrdinalBound();
+                    return isChar ? "set<Char>" : "set<Integer>";
+                }
+                return "set<" + ParseTypeName() + ">";
+            }
             if (MatchKeyword("array"))
             {
+                string bounds = null;
                 if (MatchSymbol("["))
                 {
-                    int depth = 1;
-                    while (depth > 0 && Peek.Kind != TokenKind.Eof)
+                    var dims = new List<string>();
+                    bool ok = true;
+                    while (true)
                     {
-                        if (IsSymbol("[")) depth++;
-                        else if (IsSymbol("]")) depth--;
-                        Next();
+                        string lo = ParseOrdinalBound();
+                        if (lo == null || !MatchSymbol(".."))
+                        {
+                            // array[TDay] / array[Boolean]: ordinal
+                            // type bounds are not supported yet; the
+                            // type degrades to a dynamic array.
+                            ok = false;
+                            break;
+                        }
+                        string hi = ParseOrdinalBound();
+                        if (hi == null) { ok = false; break; }
+                        dims.Add(lo + ".." + hi);
+                        if (!MatchSymbol(",")) break;
+                    }
+                    if (ok && MatchSymbol("]"))
+                        bounds = string.Join(";", dims);
+                    else
+                    {
+                        // Skip to the closing bracket.
+                        int depth = 1;
+                        while (depth > 0 && Peek.Kind != TokenKind.Eof)
+                        {
+                            if (IsSymbol("[")) depth++;
+                            else if (IsSymbol("]")) depth--;
+                            if (depth > 0) Next();
+                        }
+                        MatchSymbol("]");
                     }
                 }
                 ExpectKeyword("of");
-                return ParseTypeName() + "[]";
+                if (MatchKeyword("const"))
+                    // array of const (open array): Variant elements.
+                    // Passing a [..] literal is not supported yet.
+                    return "Variant[]";
+                string elem = ParseTypeName();
+                return bounds == null
+                    ? elem + "[]"
+                    : "arr[" + bounds + "]<" + elem + ">";
             }
             if (MatchSymbol("^"))
                 return "object"; // pointer types are not supported yet
@@ -264,6 +323,31 @@ namespace MuseDelphi.Compiler.Core
             return name;
         }
 
+        // One static-array/set bound: [-]number, $hex, 'c' or a
+        // constant identifier. Returns source text, or null when the
+        // next token cannot start a bound (nothing consumed then,
+        // except a sign, which only precedes a number).
+        private string ParseOrdinalBound()
+        {
+            string sign = "";
+            if (IsSymbol("-") || IsSymbol("+"))
+            {
+                sign = Next().Text;
+                if (Peek.Kind != TokenKind.Number) return null;
+                return sign + Next().Text;
+            }
+            if (Peek.Kind == TokenKind.Number)
+                return Next().Text;
+            if (Peek.Kind == TokenKind.StringLiteral)
+            {
+                string text = Next().Text;
+                return "'" + text.Replace("'", "''") + "'";
+            }
+            if (Peek.Kind == TokenKind.Ident)
+                return Next().Text;
+            return null;
+        }
+
         private void ParseTypeSection(UnitNode unit)
         {
             while (!AtSectionEnd())
@@ -276,10 +360,23 @@ namespace MuseDelphi.Compiler.Core
                     cls.Name = name;
                     if (MatchSymbol("("))
                     {
-                        cls.BaseClass = ParseTypeName();
+                        var ancestors = new List<string>();
+                        ancestors.Add(ParseTypeName());
                         while (MatchSymbol(","))
-                            ParseTypeName(); // interfaces: ignored in skeleton
+                            ancestors.Add(ParseTypeName());
                         ExpectSymbol(")");
+                        // class(TBase, IFoo, IBar) or class(IFoo):
+                        // the first name is the base class unless it
+                        // is a known interface (declared above, or
+                        // the IName convention).
+                        int first = 0;
+                        if (!IsInterfaceName(ancestors[0]))
+                        {
+                            cls.BaseClass = ancestors[0];
+                            first = 1;
+                        }
+                        for (int i = first; i < ancestors.Count; i++)
+                            cls.Interfaces.Add(ancestors[i]);
                     }
                     if (MatchSymbol(";"))
                     {
@@ -291,6 +388,30 @@ namespace MuseDelphi.Compiler.Core
                     ExpectKeyword("end");
                     ExpectSymbol(";");
                     unit.Classes.Add(cls);
+                }
+                else if (MatchKeyword("interface"))
+                {
+                    var iface = new InterfaceDecl { Name = name };
+                    _interfaceNames.Add(name);
+                    if (MatchSymbol("("))
+                    {
+                        iface.Bases.Add(ParseTypeName());
+                        while (MatchSymbol(","))
+                            iface.Bases.Add(ParseTypeName());
+                        ExpectSymbol(")");
+                    }
+                    // GUID literal: ['{...}'] - parsed and skipped;
+                    // interface identity is by C# type, not GUID.
+                    if (MatchSymbol("["))
+                    {
+                        while (!IsSymbol("]") && Peek.Kind != TokenKind.Eof)
+                            Next();
+                        ExpectSymbol("]");
+                    }
+                    ParseInterfaceMembers(iface);
+                    ExpectKeyword("end");
+                    ExpectSymbol(";");
+                    unit.Interfaces.Add(iface);
                 }
                 else if (IsKeyword("record") ||
                     (IsKeyword("packed") && PeekAheadIsRecord()))
@@ -363,6 +484,47 @@ namespace MuseDelphi.Compiler.Core
         {
             int idx = System.Math.Min(_pos + 1, _tokens.Count - 1);
             return _tokens[idx].IsKeyword("record");
+        }
+
+        private bool IsInterfaceName(string typeName)
+        {
+            string baseName = typeName ?? "";
+            int dot = baseName.LastIndexOf('.');
+            if (dot >= 0) baseName = baseName.Substring(dot + 1);
+            if (_interfaceNames.Contains(baseName)) return true;
+            if (string.Equals(baseName, "IInterface",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(baseName, "IUnknown",
+                    StringComparison.OrdinalIgnoreCase))
+                return true;
+            // Delphi convention: IFoo. TInterfacedObject starts
+            // with T, so this does not misfire on base classes in
+            // practice; a base class literally named I* would.
+            return baseName.Length > 1 && baseName[0] == 'I' &&
+                char.IsUpper(baseName[1]);
+        }
+
+        private void ParseInterfaceMembers(InterfaceDecl iface)
+        {
+            while (!IsKeyword("end") && Peek.Kind != TokenKind.Eof)
+            {
+                if (MatchKeyword("private") || MatchKeyword("protected") ||
+                    MatchKeyword("public") || MatchKeyword("published") ||
+                    MatchKeyword("strict"))
+                    continue;
+                if (IsKeyword("procedure") || IsKeyword("function"))
+                {
+                    iface.Methods.Add(ParseProcSignatureOnly());
+                    continue;
+                }
+                if (MatchKeyword("property"))
+                {
+                    PropertyDecl prop = ParseProperty();
+                    if (prop != null) iface.Properties.Add(prop);
+                    continue;
+                }
+                throw Error("unexpected token in interface");
+            }
         }
 
         private void ParseRecordFields(RecordDecl rec)
@@ -862,6 +1024,16 @@ namespace MuseDelphi.Compiler.Core
                     Next();
                     op = "is";
                 }
+                else if (IsKeyword("in"))
+                {
+                    Next();
+                    op = "in";
+                }
+                else if (IsKeyword("as"))
+                {
+                    Next();
+                    op = "as";
+                }
                 else break;
                 left = new BinaryExpr { Op = op, Left = left, Right = ParseAdditive() };
             }
@@ -961,9 +1133,41 @@ namespace MuseDelphi.Compiler.Core
                 Next();
                 return new LiteralExpr { Text = t.Text, IsString = true };
             }
+            if (MatchSymbol("["))
+            {
+                // Set literal: [dMon, dWed..dFri] or [].
+                var setLit = new SetLiteralExpr();
+                if (!IsSymbol("]"))
+                {
+                    while (true)
+                    {
+                        var element = new SetElement
+                        {
+                            Low = ParseExpr()
+                        };
+                        if (MatchSymbol(".."))
+                            element.High = ParseExpr();
+                        setLit.Elements.Add(element);
+                        if (!MatchSymbol(",")) break;
+                    }
+                }
+                ExpectSymbol("]");
+                return setLit;
+            }
             if (MatchSymbol("("))
             {
                 Expr inner = ParseExpr();
+                if (MatchSymbol(","))
+                {
+                    // Array constant: (10, 20, 30).
+                    var arrayLit = new ArrayLiteralExpr();
+                    arrayLit.Elements.Add(inner);
+                    arrayLit.Elements.Add(ParseExpr());
+                    while (MatchSymbol(","))
+                        arrayLit.Elements.Add(ParseExpr());
+                    ExpectSymbol(")");
+                    return arrayLit;
+                }
                 ExpectSymbol(")");
                 return inner;
             }

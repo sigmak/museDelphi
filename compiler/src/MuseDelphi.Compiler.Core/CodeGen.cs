@@ -49,6 +49,15 @@ namespace MuseDelphi.Compiler.Core
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static HashSet<string> _recordTypes =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Type alias name -> encoded target type (see Parser), so
+        // MapType/InferType can resolve set/array aliases that C#
+        // using-aliases cannot express.
+        private static Dictionary<string, string> _aliasTargets =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Method names per user type, so a parenthesis-less method
+        // call in an expression (s := g.Greet) gets its ().
+        private static Dictionary<string, HashSet<string>> _typeMethods =
+            new Dictionary<string, HashSet<string>>();
         private static string _currentClassName;
         private static int _withCounter;
 
@@ -72,7 +81,10 @@ namespace MuseDelphi.Compiler.Core
                 "StrToFloat", "Trim", "UpperCase", "LowerCase", "Copy",
                 "Pos", "Delete", "Insert", "Format", "ShowMessage",
                 "Now", "Date", "Time", "Application", "Dialogs",
-                "Result", "Self", "this", "True", "False", "nil"
+                "Result", "Self", "this", "True", "False", "nil",
+                "Include", "Exclude", "SetLength", "Low", "High",
+                "VarToStr", "VarToStrDef", "VarIsNull", "VarIsEmpty",
+                "VarIsClear", "Supports", "Null", "Unassigned"
             };
 
         public static string Generate(UnitNode unit, DfmNode dfm = null)
@@ -380,6 +392,14 @@ namespace MuseDelphi.Compiler.Core
 
             foreach (TypeAliasDecl alias in unit.Aliases)
             {
+                // Set/static-array/dynamic-array aliases cannot be
+                // C# using-aliases with their Delphi bounds; MapType
+                // resolves those names to the underlying type.
+                if (IsSetType(alias.TargetType) ||
+                    IsStaticArrayType(alias.TargetType) ||
+                    (alias.TargetType != null &&
+                     alias.TargetType.EndsWith("[]")))
+                    continue;
                 string target = MapAliasTarget(alias.TargetType);
                 if (target != null)
                     sb.AppendLine("using " + alias.Name + " = " + target + ";");
@@ -407,29 +427,66 @@ namespace MuseDelphi.Compiler.Core
                 sb.AppendLine();
             }
 
+            foreach (InterfaceDecl iface in unit.Interfaces)
+            {
+                sb.Append("public interface " + iface.Name);
+                if (iface.Bases.Count > 0)
+                {
+                    var bases = new List<string>();
+                    foreach (string b in iface.Bases)
+                        bases.Add(MapType(b));
+                    sb.Append(" : " + string.Join(", ", bases));
+                }
+                sb.AppendLine();
+                sb.AppendLine("{");
+                foreach (ProcDecl method in iface.Methods)
+                {
+                    string returnType = method.IsFunction
+                        ? MapType(method.ReturnType) : "void";
+                    sb.AppendLine("    " + returnType + " " + method.Name +
+                        "(" + ParamListCode(method) + ");");
+                }
+                foreach (PropertyDecl prop in iface.Properties)
+                {
+                    if (prop.IsIndexed) continue;
+                    string accessors = "";
+                    if (prop.ReadName != null) accessors += "get; ";
+                    if (prop.WriteName != null) accessors += "set; ";
+                    if (accessors.Length == 0) continue;
+                    sb.AppendLine("    " + MapType(prop.TypeName) + " " +
+                        prop.Name + " { " + accessors + "}");
+                }
+                sb.AppendLine("}");
+                sb.AppendLine();
+            }
+
             foreach (RecordDecl rec in unit.Records)
             {
                 sb.AppendLine("public struct " + rec.Name);
                 sb.AppendLine("{");
-                bool hasStringField = false;
+                bool hasInitField = false;
                 foreach (FieldDecl field in rec.Fields)
                 {
                     foreach (string name in field.Names)
                         sb.AppendLine("    public " + MapType(field.TypeName) +
                             " " + name + ";");
-                    if (MapType(field.TypeName) == "string")
-                        hasStringField = true;
+                    if (DefaultInitializer(field.TypeName) != "")
+                        hasInitField = true;
                 }
-                if (hasStringField)
+                if (hasInitField)
                 {
-                    // Delphi strings start as ''; C# struct fields would
-                    // otherwise be null when created with new T().
+                    // Delphi strings start as '', sets empty, arrays
+                    // allocated; C# struct fields would otherwise be
+                    // null/default when created with new T().
                     sb.AppendLine("    public " + rec.Name + "()");
                     sb.AppendLine("    {");
                     foreach (FieldDecl field in rec.Fields)
-                        if (MapType(field.TypeName) == "string")
-                            foreach (string name in field.Names)
-                                sb.AppendLine("        " + name + " = \"\";");
+                    {
+                        string init = DefaultInitializer(field.TypeName);
+                        if (init == "") continue;
+                        foreach (string name in field.Names)
+                            sb.AppendLine("        " + name + init + ";");
+                    }
                     sb.AppendLine("    }");
                 }
                 sb.AppendLine("}");
@@ -515,6 +572,111 @@ namespace MuseDelphi.Compiler.Core
             return t;
         }
 
+        // ---- encoded structured types (see Parser.ParseTypeName) ----
+
+        private static bool IsSetType(string typeName)
+        {
+            return typeName != null && typeName.StartsWith("set<");
+        }
+
+        private static bool IsStaticArrayType(string typeName)
+        {
+            return typeName != null && typeName.StartsWith("arr[");
+        }
+
+        // Follow type aliases to the underlying encoded type.
+        private static string ResolveAlias(string typeName)
+        {
+            string current = typeName;
+            for (int i = 0; i < 16 && current != null; i++)
+            {
+                string target;
+                if (!_aliasTargets.TryGetValue(
+                        BaseTypeName(current) ?? "", out target))
+                    return current;
+                if (string.Equals(target, current,
+                        StringComparison.OrdinalIgnoreCase))
+                    return current;
+                current = target;
+            }
+            return current;
+        }
+
+        // "arr[1..5;0..3]<Elem>" -> dims as [lo,hi] text pairs.
+        private static List<string[]> StaticArrayDims(string typeName)
+        {
+            var dims = new List<string[]>();
+            int close = typeName.IndexOf(']');
+            if (close < 0) return dims;
+            string inside = typeName.Substring(4, close - 4);
+            foreach (string dim in inside.Split(';'))
+            {
+                int dots = dim.IndexOf("..", StringComparison.Ordinal);
+                if (dots < 0) continue;
+                dims.Add(new[]
+                {
+                    dim.Substring(0, dots),
+                    dim.Substring(dots + 2)
+                });
+            }
+            return dims;
+        }
+
+        private static string StaticArrayElem(string typeName)
+        {
+            int lt = typeName.IndexOf('<');
+            int gt = typeName.LastIndexOf('>');
+            if (lt < 0 || gt <= lt) return "object";
+            return typeName.Substring(lt + 1, gt - lt - 1);
+        }
+
+        // Element counts per dimension as C# expressions. Numeric
+        // bounds fold to a literal; char/const bounds stay symbolic.
+        private static string StaticArrayCounts(string typeName)
+        {
+            var parts = new List<string>();
+            foreach (string[] dim in StaticArrayDims(typeName))
+            {
+                int lo, hi;
+                if (TryBoundValue(dim[0], out lo) &&
+                    TryBoundValue(dim[1], out hi))
+                    parts.Add(Math.Max(0, hi - lo + 1).ToString());
+                else
+                    parts.Add("((" + BoundCode(dim[1]) + ") - (" +
+                        BoundCode(dim[0]) + ") + 1)");
+            }
+            return string.Join(", ", parts);
+        }
+
+        private static bool TryBoundValue(string bound, out int value)
+        {
+            value = 0;
+            if (bound == null) return false;
+            string text = bound.Trim();
+            if (text.Length == 3 && text[0] == '\'' && text[2] == '\'')
+            {
+                value = text[1];
+                return true;
+            }
+            bool hex = text.StartsWith("$") || text.StartsWith("-$");
+            if (hex) text = text.Replace("$", "");
+            return int.TryParse(text,
+                hex ? System.Globalization.NumberStyles.HexNumber
+                    : System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out value);
+        }
+
+        // Bound text -> C# expression: 'c' stays a char literal,
+        // $FF becomes 0xFF, names/numbers pass through.
+        private static string BoundCode(string bound)
+        {
+            string text = (bound ?? "0").Trim();
+            if (text.StartsWith("-$")) return "-0x" + text.Substring(2);
+            if (text.StartsWith("$")) return "0x" + text.Substring(1);
+            return text;
+        }
+
         private static void AddMember(string typeName, string member,
             string memberType)
         {
@@ -539,6 +701,19 @@ namespace MuseDelphi.Compiler.Core
             }
         }
 
+        private static void AddMethodName(string typeName, string method)
+        {
+            string key = Lower(BaseTypeName(typeName));
+            HashSet<string> methods;
+            if (!_typeMethods.TryGetValue(key, out methods))
+            {
+                methods = new HashSet<string>(
+                    StringComparer.OrdinalIgnoreCase);
+                _typeMethods[key] = methods;
+            }
+            methods.Add(method);
+        }
+
         private static void BuildNameMaps(UnitNode unit)
         {
             _withScopes = new List<WithScope>();
@@ -553,6 +728,9 @@ namespace MuseDelphi.Compiler.Core
                 StringComparer.OrdinalIgnoreCase);
             _knownGlobals = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             _recordTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _aliasTargets = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase);
+            _typeMethods = new Dictionary<string, HashSet<string>>();
             _currentClassName = null;
             _withCounter = 0;
 
@@ -573,16 +751,22 @@ namespace MuseDelphi.Compiler.Core
                 foreach (PropertyDecl prop in cls.Properties)
                     AddMember(cls.Name, prop.Name, prop.TypeName);
                 foreach (ProcDecl method in cls.Methods)
+                {
                     AddMember(cls.Name, method.Name,
                         method.IsFunction ? method.ReturnType : null);
+                    AddMethodName(cls.Name, method.Name);
+                }
             }
             // Implementation-only methods (no declaration seen) and
             // free procedures.
             foreach (ProcDecl proc in unit.Procs)
             {
                 if (proc.OwnerClass != null)
+                {
                     AddMember(proc.OwnerClass, proc.Name,
                         proc.IsFunction ? proc.ReturnType : null);
+                    AddMethodName(proc.OwnerClass, proc.Name);
+                }
                 else
                 {
                     _knownGlobals.Add(proc.Name);
@@ -621,14 +805,61 @@ namespace MuseDelphi.Compiler.Core
                     }
                 }
             }
+            // Inherit method names from base classes and interfaces.
+            changed = true;
+            guard = 0;
+            while (changed && guard++ < 32)
+            {
+                changed = false;
+                foreach (ClassDecl cls in unit.Classes)
+                {
+                    var ancestors = new List<string>();
+                    if (cls.BaseClass != null) ancestors.Add(cls.BaseClass);
+                    ancestors.AddRange(cls.Interfaces);
+                    foreach (string ancestor in ancestors)
+                    {
+                        HashSet<string> methods;
+                        if (!_typeMethods.TryGetValue(
+                                Lower(BaseTypeName(ancestor)), out methods))
+                            continue;
+                        foreach (string method in
+                            new List<string>(methods))
+                        {
+                            HashSet<string> mine;
+                            if (!_typeMethods.TryGetValue(
+                                    Lower(cls.Name), out mine) ||
+                                !mine.Contains(method))
+                            {
+                                AddMethodName(cls.Name, method);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
             foreach (EnumDecl enumDecl in unit.Enums)
             {
                 _knownGlobals.Add(enumDecl.Name);
                 foreach (EnumMemberDecl member in enumDecl.Members)
                     _knownGlobals.Add(member.Name);
             }
+            foreach (InterfaceDecl iface in unit.Interfaces)
+            {
+                _knownGlobals.Add(iface.Name);
+                foreach (ProcDecl method in iface.Methods)
+                {
+                    AddMember(iface.Name, method.Name,
+                        method.IsFunction ? method.ReturnType : null);
+                    AddMethodName(iface.Name, method.Name);
+                }
+                foreach (PropertyDecl prop in iface.Properties)
+                    AddMember(iface.Name, prop.Name, prop.TypeName);
+            }
             foreach (TypeAliasDecl alias in unit.Aliases)
+            {
                 _knownGlobals.Add(alias.Name);
+                _aliasTargets[alias.Name] = alias.TargetType;
+            }
             foreach (VarDecl v in unit.Vars)
                 foreach (string name in v.Names)
                 {
@@ -636,7 +867,13 @@ namespace MuseDelphi.Compiler.Core
                     _unitVarTypes[name] = v.TypeName;
                 }
             foreach (ConstDecl c in unit.Consts)
+            {
                 _knownGlobals.Add(c.Name);
+                // Typed consts (array/set) need their type known
+                // for index offsets and member inference.
+                if (c.TypeName != null)
+                    _unitVarTypes[c.Name] = c.TypeName;
+            }
         }
 
         private static bool IsKnownName(string name, ProcDecl currentProc)
@@ -715,6 +952,10 @@ namespace MuseDelphi.Compiler.Core
                             if (string.Equals(ident.Name, localName,
                                     StringComparison.OrdinalIgnoreCase))
                                 return v.TypeName;
+                    foreach (ConstDecl c in currentProc.LocalConsts)
+                        if (string.Equals(ident.Name, c.Name,
+                                StringComparison.OrdinalIgnoreCase))
+                            return c.TypeName;
                 }
                 string unitType;
                 if (_unitVarTypes.TryGetValue(ident.Name, out unitType))
@@ -785,11 +1026,17 @@ namespace MuseDelphi.Compiler.Core
             var index = expr as IndexExpr;
             if (index != null)
             {
-                string targetType = InferType(index.Target, currentProc);
-                if (targetType != null && targetType.EndsWith("[]"))
+                string targetType = ResolveAlias(
+                    InferType(index.Target, currentProc));
+                if (targetType == null) return null;
+                if (IsStaticArrayType(targetType))
+                    return StaticArrayElem(targetType);
+                if (targetType.EndsWith("[]"))
                     return targetType.Substring(0, targetType.Length - 2);
                 return null;
             }
+            if (expr is SetLiteralExpr)
+                return "set<Integer>";
             return null;
         }
 
@@ -798,8 +1045,16 @@ namespace MuseDelphi.Compiler.Core
         {
             _currentClassName = cls.Name;
             string baseClass = cls.BaseClass == null ? null : MapType(cls.BaseClass);
-            sb.Append("public class ").Append(cls.Name);
-            if (baseClass != null) sb.Append(" : ").Append(baseClass);
+            var ancestors = new List<string>();
+            // class(TObject, IFoo): explicit object base is dropped,
+            // C# does not need it next to interface implementations.
+            if (baseClass != null && baseClass != "object")
+                ancestors.Add(baseClass);
+            foreach (string iface in cls.Interfaces)
+                ancestors.Add(MapType(iface));
+            sb.Append("public class " + cls.Name);
+            if (ancestors.Count > 0)
+                sb.Append(" : " + string.Join(", ", ancestors));
             sb.AppendLine();
             sb.AppendLine("{");
 
@@ -815,11 +1070,11 @@ namespace MuseDelphi.Compiler.Core
                     sb.Append("    public ").Append(MapType(field.TypeName))
                       .Append(' ').Append(name);
                     // Components present in the DFM are created by
-                    // InitializeComponent; other object fields are created here.
-                    if (!dfmChildren.Contains(name) &&
-                        (NeedsNew(field.TypeName) ||
-                         _recordTypes.Contains(BaseTypeName(field.TypeName) ?? "")))
-                        sb.Append(" = new ").Append(MapType(field.TypeName)).Append("()");
+                    // InitializeComponent; other fields get their
+                    // Delphi zero value ('' / empty set / allocated
+                    // array / auto-created known non-visual types).
+                    if (!dfmChildren.Contains(name))
+                        sb.Append(DefaultInitializer(field.TypeName));
                     sb.AppendLine(";");
                 }
             }
@@ -958,22 +1213,78 @@ namespace MuseDelphi.Compiler.Core
             }
         }
 
-        private static string Initializer(VarDecl v)
+        // "new int[5]", "new int[2, 2]", "new int[3][]" (nested):
+        // insert the counts into the first bracket pair of the
+        // mapped array type.
+        private static string ArrayAllocCode(
+            string resolvedType, string counts)
         {
-            if (v.Initializer != null)
-                return " = " + ExprCode(v.Initializer, null);
-            if (NeedsNew(v.TypeName) ||
-                _recordTypes.Contains(BaseTypeName(v.TypeName) ?? ""))
-                return " = new " + MapType(v.TypeName) + "()";
-            if (MapType(v.TypeName) == "string")
+            string mapped = MapType(resolvedType);
+            int open = mapped.IndexOf('[');
+            int close = open < 0 ? -1 : mapped.IndexOf(']', open);
+            if (open < 0 || close < 0) return "new " + mapped + "()";
+            return "new " + mapped.Substring(0, open) + "[" + counts +
+                "]" + mapped.Substring(close + 1);
+        }
+
+        // Delphi zero value for a declared type, as " = ..." or "".
+        // Dynamic arrays start as an empty array rather than null so
+        // Length-style code cannot hit a null reference; Assigned(arr)
+        // therefore differs from Delphi for a fresh dynamic array
+        // (true here, false in Delphi).
+        private static string DefaultInitializer(string typeName)
+        {
+            string resolved = ResolveAlias(typeName);
+            if (resolved == null) return "";
+            if (IsSetType(resolved))
+                return " = new MuseDelphi.Runtime.TSet()";
+            if (IsStaticArrayType(resolved))
+                return " = " + ArrayAllocCode(resolved,
+                    StaticArrayCounts(resolved));
+            if (resolved.EndsWith("[]"))
+                return " = " + ArrayAllocCode(resolved, "0");
+            if (NeedsNew(typeName) ||
+                _recordTypes.Contains(BaseTypeName(typeName) ?? ""))
+                return " = new " + MapType(typeName) + "()";
+            if (MapType(typeName) == "string")
                 return " = \"\"";
             return "";
         }
 
+        private static string Initializer(VarDecl v)
+        {
+            if (v.Initializer != null)
+                return " = " + ExprCode(v.Initializer, null);
+            return DefaultInitializer(v.TypeName);
+        }
+
         private static string ConstLine(ConstDecl c, string prefix)
         {
-            string type = c.TypeName != null ? MapType(c.TypeName) : InferConstType(c.Value);
-            return prefix + type + " " + c.Name + " = " + ExprCode(c.Value, null) + ";";
+            string resolved = ResolveAlias(c.TypeName);
+            // Array/set constants cannot be C# const; they become
+            // static readonly fields (or plain locals inside a proc).
+            if (c.Value is ArrayLiteralExpr && resolved != null &&
+                (IsStaticArrayType(resolved) || resolved.EndsWith("[]")))
+            {
+                string decl = prefix.IndexOf("public") >= 0
+                    ? "public static readonly " : "";
+                return decl + MapType(c.TypeName) + " " + c.Name +
+                    " = " + ArrayLiteralCode(
+                        (ArrayLiteralExpr)c.Value, resolved, null) + ";";
+            }
+            if (c.Value is SetLiteralExpr || IsSetType(resolved))
+            {
+                string decl = prefix.IndexOf("public") >= 0
+                    ? "public static readonly " : "";
+                string type = c.TypeName != null
+                    ? MapType(c.TypeName) : "MuseDelphi.Runtime.TSet";
+                return decl + type + " " + c.Name + " = " +
+                    ExprCode(c.Value, null) + ";";
+            }
+            string constType = c.TypeName != null
+                ? MapType(c.TypeName) : InferConstType(c.Value);
+            return prefix + constType + " " + c.Name + " = " +
+                ExprCode(c.Value, null) + ";";
         }
 
         private static string InferConstType(Expr value)
@@ -990,9 +1301,8 @@ namespace MuseDelphi.Compiler.Core
             return "int";
         }
 
-        private static void GenerateProc(StringBuilder sb, ProcDecl proc, string prefix)
+        private static string ParamListCode(ProcDecl proc)
         {
-            string returnType = proc.IsFunction ? MapType(proc.ReturnType) : "void";
             var paramParts = new List<string>();
             foreach (ParamDecl param in proc.Params)
             {
@@ -1005,8 +1315,14 @@ namespace MuseDelphi.Compiler.Core
                     paramParts.Add(part);
                 }
             }
+            return string.Join(", ", paramParts);
+        }
+
+        private static void GenerateProc(StringBuilder sb, ProcDecl proc, string prefix)
+        {
+            string returnType = proc.IsFunction ? MapType(proc.ReturnType) : "void";
             sb.AppendLine(prefix + returnType + " " + proc.Name +
-                "(" + string.Join(", ", paramParts) + ")");
+                "(" + ParamListCode(proc) + ")");
             sb.AppendLine(IndentOf(prefix) + "{");
             string inner = IndentOf(prefix) + "    ";
             foreach (ConstDecl c in proc.LocalConsts)
@@ -1049,8 +1365,26 @@ namespace MuseDelphi.Compiler.Core
             var assign = stmt as AssignStmt;
             if (assign != null)
             {
+                string valueCode = ExprCode(assign.Value, currentProc);
+                // Variant -> typed variable needs the explicit
+                // conversion operator: x := v becomes x = (int)v.
+                string valueType = ResolveAlias(
+                    InferType(assign.Value, currentProc));
+                string targetType = ResolveAlias(
+                    InferType(assign.Target, currentProc));
+                if (valueType != null && targetType != null &&
+                    (string.Equals(valueType, "Variant",
+                         StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(valueType, "OleVariant",
+                         StringComparison.OrdinalIgnoreCase)) &&
+                    !string.Equals(targetType, "Variant",
+                         StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(targetType, "OleVariant",
+                         StringComparison.OrdinalIgnoreCase))
+                    valueCode = "(" + MapType(targetType) + ")(" +
+                        valueCode + ")";
                 sb.AppendLine(pad + TargetCode(assign.Target, currentProc) +
-                    " = " + ExprCode(assign.Value, currentProc) + ";");
+                    " = " + valueCode + ";");
                 return;
             }
             var ifStmt = stmt as IfStmt;
@@ -1388,6 +1722,38 @@ namespace MuseDelphi.Compiler.Core
                 if (calleeIdent != null)
                 {
                     string name = calleeIdent.Name.ToLowerInvariant();
+                    if ((name == "include" || name == "exclude") &&
+                        call.Args.Count == 2)
+                    {
+                        // Value semantics: S := S.With(x).
+                        string target = TargetCode(call.Args[0], currentProc);
+                        string method = name == "include"
+                            ? ".With(" : ".Without(";
+                        return target + " = " + target + method +
+                            OrdinalCode(call.Args[1], currentProc) + ")";
+                    }
+                    if (name == "setlength" && call.Args.Count >= 2)
+                    {
+                        string targetType = ResolveAlias(
+                            InferType(call.Args[0], currentProc));
+                        if (string.Equals(targetType, "string",
+                                StringComparison.OrdinalIgnoreCase) &&
+                            call.Args.Count == 2)
+                        {
+                            string target = TargetCode(
+                                call.Args[0], currentProc);
+                            return target + " = SysUtils.SetLength(" +
+                                target + ", " +
+                                ExprCode(call.Args[1], currentProc) + ")";
+                        }
+                        if (call.Args.Count > 2)
+                            // Multi-dim SetLength is not supported.
+                            return "/* TODO museDelphi: multi-dim " +
+                                "SetLength is not supported yet */";
+                        return "System.Array.Resize(ref " +
+                            TargetCode(call.Args[0], currentProc) + ", " +
+                            ExprCode(call.Args[1], currentProc) + ")";
+                    }
                     if (name == "writeln")
                         return "Console.WriteLine(" + ArgsCode(call, currentProc) + ")";
                     if (name == "write")
@@ -1463,9 +1829,26 @@ namespace MuseDelphi.Compiler.Core
                 string enumType;
                 if (_enumMembers.TryGetValue(ident.Name, out enumType))
                     return enumType + "." + ident.Name;
+                if (!IsKnownName(ident.Name, currentProc, false))
+                {
+                    if (string.Equals(ident.Name, "Null",
+                            StringComparison.OrdinalIgnoreCase))
+                        return "MuseDelphi.Runtime.Variant.Null";
+                    if (string.Equals(ident.Name, "Unassigned",
+                            StringComparison.OrdinalIgnoreCase))
+                        return "MuseDelphi.Runtime.Variant.Unassigned";
+                }
                 string qualified = QualifyWithName(ident.Name, currentProc);
                 if (qualified.IndexOf('.') >= 0 &&
                     ParameterlessMethods.Contains(ident.Name))
+                    return qualified + "()";
+                // Parenthesis-less function call: s := GetLabel;
+                // (free function, own-class method, or with member).
+                // A local/parameter of the same name wins.
+                if (!IsKnownName(ident.Name, currentProc, false) &&
+                    (_procReturnTypes.ContainsKey(ident.Name) ||
+                     IsOwnMethod(ident.Name) ||
+                     IsWithMethod(ident.Name)))
                     return qualified + "()";
                 return qualified;
             }
@@ -1480,7 +1863,8 @@ namespace MuseDelphi.Compiler.Core
                     return "new " + MapType(createTarget.Name) + "()";
                 string memberCode = ExprCode(member.Target, currentProc) +
                     "." + member.Name;
-                if (ParameterlessMethods.Contains(member.Name))
+                if (ParameterlessMethods.Contains(member.Name) ||
+                    IsKnownMethodCall(member, currentProc))
                     memberCode += "()";
                 return memberCode;
             }
@@ -1496,8 +1880,34 @@ namespace MuseDelphi.Compiler.Core
                         return "(" + ExprCode(call.Args[0], currentProc) + " != null)";
                     if (name == "length" && call.Args.Count == 1)
                         return "SysUtils.Length(" + ExprCode(call.Args[0], currentProc) + ")";
+                    if ((name == "low" || name == "high") &&
+                        call.Args.Count == 1)
+                        return LowHighCode(name == "high",
+                            call.Args[0], currentProc);
+                    if ((name == "vartostr" || name == "varisnull" ||
+                         name == "varisempty" || name == "varisclear") &&
+                        call.Args.Count == 1)
+                    {
+                        string fn = name == "vartostr" ? "VarToStr"
+                            : name == "varisnull" ? "VarIsNull"
+                            : name == "varisempty" ? "VarIsEmpty"
+                            : "VarIsClear";
+                        return "SysUtils." + fn + "(" +
+                            ExprCode(call.Args[0], currentProc) + ")";
+                    }
+                    if (name == "vartostrdef" && call.Args.Count == 2)
+                        return "SysUtils.VarToStrDef(" +
+                            ArgsCode(call, currentProc) + ")";
+                    if (name == "supports" && call.Args.Count == 2)
+                        return "(" + ExprCode(call.Args[0], currentProc) +
+                            " is " + ExprCode(call.Args[1], currentProc) + ")";
+                    if (name == "supports" && call.Args.Count == 3)
+                        return "((" + TargetCode(call.Args[2], currentProc) +
+                            " = " + ExprCode(call.Args[0], currentProc) +
+                            " as " + ExprCode(call.Args[1], currentProc) +
+                            ") != null)";
                     if (name == "ord" && call.Args.Count == 1)
-                        return "((int)(" + ExprCode(call.Args[0], currentProc) + "))";
+                        return OrdinalCode(call.Args[0], currentProc);
                 }
                 var memberCallee = call.Callee as MemberExpr;
                 if (memberCallee != null &&
@@ -1523,12 +1933,37 @@ namespace MuseDelphi.Compiler.Core
             var index = expr as IndexExpr;
             if (index != null)
             {
+                // Static arrays keep Delphi bounds in the type;
+                // the C# array is 0-based, so subtract the low
+                // bound of each dimension at the index site.
+                string targetType = ResolveAlias(
+                    InferType(index.Target, currentProc));
+                List<string[]> dims = IsStaticArrayType(targetType)
+                    ? StaticArrayDims(targetType) : null;
                 var parts = new List<string>();
-                foreach (Expr arg in index.Args)
-                    parts.Add(ExprCode(arg, currentProc));
+                for (int i = 0; i < index.Args.Count; i++)
+                {
+                    string argCode = ExprCode(index.Args[i], currentProc);
+                    if (dims != null && i < dims.Count)
+                    {
+                        int loValue;
+                        bool loIsZero = TryBoundValue(dims[i][0],
+                            out loValue) && loValue == 0;
+                        if (!loIsZero)
+                            argCode = "(" + argCode + " - (" +
+                                BoundCode(dims[i][0]) + "))";
+                    }
+                    parts.Add(argCode);
+                }
                 return ExprCode(index.Target, currentProc) +
                     "[" + string.Join(", ", parts) + "]";
             }
+            var setLit = expr as SetLiteralExpr;
+            if (setLit != null)
+                return SetLiteralCode(setLit, currentProc);
+            var arrayLit = expr as ArrayLiteralExpr;
+            if (arrayLit != null)
+                return ArrayLiteralCode(arrayLit, null, currentProc);
             var unary = expr as UnaryExpr;
             if (unary != null)
             {
@@ -1538,6 +1973,13 @@ namespace MuseDelphi.Compiler.Core
             var binary = expr as BinaryExpr;
             if (binary != null)
             {
+                if (binary.Op == "in")
+                    return "(" + ExprCode(binary.Right, currentProc) +
+                        ".Contains(" +
+                        OrdinalCode(binary.Left, currentProc) + "))";
+                if (binary.Op == "as")
+                    return "((" + ExprCode(binary.Right, currentProc) +
+                        ")(" + ExprCode(binary.Left, currentProc) + "))";
                 string op;
                 switch (binary.Op)
                 {
@@ -1555,6 +1997,156 @@ namespace MuseDelphi.Compiler.Core
                     ExprCode(binary.Right, currentProc) + ")";
             }
             return "null /* unsupported expression */";
+        }
+
+        private static bool IsKnownMethodCall(
+            MemberExpr member, ProcDecl currentProc)
+        {
+            string targetType = InferType(member.Target, currentProc);
+            if (targetType == null) return false;
+            HashSet<string> methods;
+            return _typeMethods.TryGetValue(
+                    Lower(BaseTypeName(ResolveAlias(targetType))),
+                    out methods) &&
+                methods.Contains(member.Name);
+        }
+
+        private static bool IsOwnMethod(string name)
+        {
+            if (_currentClassName == null) return false;
+            HashSet<string> methods;
+            return _typeMethods.TryGetValue(
+                    Lower(_currentClassName), out methods) &&
+                methods.Contains(name);
+        }
+
+        private static bool IsWithMethod(string name)
+        {
+            for (int i = _withScopes.Count - 1; i >= 0; i--)
+            {
+                if (!_withScopes[i].Members.Contains(name)) continue;
+                if (_withScopes[i].TypeName == null) return false;
+                HashSet<string> methods;
+                return _typeMethods.TryGetValue(
+                        Lower(BaseTypeName(
+                            ResolveAlias(_withScopes[i].TypeName))),
+                        out methods) &&
+                    methods.Contains(name);
+            }
+            return false;
+        }
+
+        // Ordinal value of a set element / Ord() argument as C#:
+        // enum and char become (int) casts, a one-character string
+        // literal becomes a char literal, True/False become 1/0.
+        private static string OrdinalCode(Expr expr, ProcDecl currentProc)
+        {
+            var lit = expr as LiteralExpr;
+            if (lit != null && lit.IsString && lit.Text.Length == 1)
+                return "((int)" + CharLiteral(lit.Text[0]) + ")";
+            if (lit != null && !lit.IsString &&
+                (lit.Text == "true" || lit.Text == "false"))
+                return lit.Text == "true" ? "1" : "0";
+            return "((int)(" + ExprCode(expr, currentProc) + "))";
+        }
+
+        private static string SetLiteralCode(
+            SetLiteralExpr setLit, ProcDecl currentProc)
+        {
+            if (setLit.Elements.Count == 0)
+                return "new MuseDelphi.Runtime.TSet()";
+            var singles = new List<string>();
+            var ranges = new List<string>();
+            foreach (SetElement element in setLit.Elements)
+            {
+                if (element.High == null)
+                    singles.Add(OrdinalCode(element.Low, currentProc));
+                else
+                    ranges.Add("MuseDelphi.Runtime.TSet.Range(" +
+                        OrdinalCode(element.Low, currentProc) + ", " +
+                        OrdinalCode(element.High, currentProc) + ")");
+            }
+            var parts = new List<string>();
+            if (singles.Count > 0)
+                parts.Add("new MuseDelphi.Runtime.TSet(" +
+                    string.Join(", ", singles) + ")");
+            parts.AddRange(ranges);
+            return "(" + string.Join(" + ", parts) + ")";
+        }
+
+        // Array constant literal. arrayType is the encoded array
+        // type when known (typed const), otherwise null and the
+        // element type is left to C# inference (new[] { ... }).
+        private static string ArrayLiteralCode(
+            ArrayLiteralExpr arrayLit, string arrayType,
+            ProcDecl currentProc)
+        {
+            string resolved = ResolveAlias(arrayType);
+            if (IsStaticArrayType(resolved) &&
+                StaticArrayDims(resolved).Count > 1)
+            {
+                // Multi-dim: new int[,] { { 1, 2 }, { 3, 4 } }
+                var rows = new List<string>();
+                foreach (Expr element in arrayLit.Elements)
+                {
+                    var sub = element as ArrayLiteralExpr;
+                    if (sub == null)
+                    {
+                        rows.Add(ExprCode(element, currentProc));
+                        continue;
+                    }
+                    var cells = new List<string>();
+                    foreach (Expr cell in sub.Elements)
+                        cells.Add(ExprCode(cell, currentProc));
+                    rows.Add("{ " + string.Join(", ", cells) + " }");
+                }
+                return "new " + MapType(resolved) + " { " +
+                    string.Join(", ", rows) + " }";
+            }
+            string elemType = null;
+            if (IsStaticArrayType(resolved))
+                elemType = StaticArrayElem(resolved);
+            else if (resolved != null && resolved.EndsWith("[]"))
+                elemType = resolved.Substring(0, resolved.Length - 2);
+            var parts = new List<string>();
+            foreach (Expr element in arrayLit.Elements)
+            {
+                var sub = element as ArrayLiteralExpr;
+                parts.Add(sub != null
+                    ? ArrayLiteralCode(sub, elemType, currentProc)
+                    : ExprCode(element, currentProc));
+            }
+            if (elemType == null)
+                return "new[] { " + string.Join(", ", parts) + " }";
+            return "new " + MapType(elemType) + "[] { " +
+                string.Join(", ", parts) + " }";
+        }
+
+        private static string LowHighCode(
+            bool high, Expr arg, ProcDecl currentProc)
+        {
+            string argType = ResolveAlias(InferType(arg, currentProc));
+            if (IsStaticArrayType(argType))
+            {
+                List<string[]> dims = StaticArrayDims(argType);
+                if (dims.Count > 0)
+                    return BoundCode(dims[0][high ? 1 : 0]);
+            }
+            if (argType != null && argType.EndsWith("[]"))
+                return high
+                    ? "(SysUtils.Length(" +
+                        ExprCode(arg, currentProc) + ") - 1)"
+                    : "0";
+            if (string.Equals(argType, "string",
+                    StringComparison.OrdinalIgnoreCase))
+                return high
+                    ? "SysUtils.Length(" + ExprCode(arg, currentProc) + ")"
+                    : "1";
+            // Unknown type: assume a dynamic array.
+            return high
+                ? "(SysUtils.Length(" + ExprCode(arg, currentProc) +
+                    ") - 1)"
+                : "0";
         }
 
         internal static string Quote(string value)
@@ -1585,8 +2177,25 @@ namespace MuseDelphi.Compiler.Core
         public static string MapType(string typeName)
         {
             if (string.IsNullOrEmpty(typeName)) return "object";
+            if (IsSetType(typeName))
+                return "MuseDelphi.Runtime.TSet";
+            if (IsStaticArrayType(typeName))
+            {
+                int dims = StaticArrayDims(typeName).Count;
+                return MapType(StaticArrayElem(typeName)) + "[" +
+                    new string(',', Math.Max(0, dims - 1)) + "]";
+            }
             if (typeName.EndsWith("[]"))
                 return MapType(typeName.Substring(0, typeName.Length - 2)) + "[]";
+            // Set/array aliases resolve to the underlying type;
+            // simple aliases keep their name (using-alias emitted).
+            string aliasTarget;
+            if (_aliasTargets.TryGetValue(BaseTypeName(typeName) ?? "",
+                    out aliasTarget) &&
+                (IsSetType(aliasTarget) ||
+                 IsStaticArrayType(aliasTarget) ||
+                 aliasTarget.EndsWith("[]")))
+                return MapType(aliasTarget);
             string last = typeName;
             int dot = typeName.LastIndexOf('.');
             if (dot >= 0) last = typeName.Substring(dot + 1);
@@ -1610,7 +2219,13 @@ namespace MuseDelphi.Compiler.Core
                 case "char":
                 case "ansichar": return "char";
                 case "tobject": return "object";
-                case "variant": return "object";
+                case "variant":
+                case "olevariant": return "MuseDelphi.Runtime.Variant";
+                case "tinterfacedobject":
+                    return "MuseDelphi.Runtime.TInterfacedObject";
+                case "iinterface":
+                case "iunknown":
+                    return "MuseDelphi.Runtime.IInterface";
                 case "pointer": return "object";
                 case "tdatetime": return "System.DateTime";
                 case "exception": return "MuseDelphi.Runtime.Exception";
@@ -1623,6 +2238,8 @@ namespace MuseDelphi.Compiler.Core
 
         private static string MapAliasTarget(string typeName)
         {
+            if (IsSetType(typeName) || IsStaticArrayType(typeName))
+                return null;
             switch ((typeName ?? "").ToLowerInvariant())
             {
                 case "integer": return "System.Int32";

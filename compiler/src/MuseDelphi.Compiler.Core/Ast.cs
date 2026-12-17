@@ -62,9 +62,18 @@ namespace MuseDelphi.Compiler.Core
     {
         public string Name = "";
         public string BaseClass;
+        public List<string> Interfaces = new List<string>();
         public List<FieldDecl> Fields = new List<FieldDecl>();
         public List<PropertyDecl> Properties = new List<PropertyDecl>();
         public List<ProcDecl> Methods = new List<ProcDecl>(); // signatures
+    }
+
+    public class InterfaceDecl
+    {
+        public string Name = "";
+        public List<string> Bases = new List<string>();
+        public List<ProcDecl> Methods = new List<ProcDecl>(); // signatures
+        public List<PropertyDecl> Properties = new List<PropertyDecl>();
     }
 
     public class RecordDecl
@@ -100,6 +109,7 @@ namespace MuseDelphi.Compiler.Core
         public List<VarDecl> Vars = new List<VarDecl>();
         public List<ConstDecl> Consts = new List<ConstDecl>();
         public List<ClassDecl> Classes = new List<ClassDecl>();
+        public List<InterfaceDecl> Interfaces = new List<InterfaceDecl>();
         public List<RecordDecl> Records = new List<RecordDecl>();
         public List<TypeAliasDecl> Aliases = new List<TypeAliasDecl>();
         public List<EnumDecl> Enums = new List<EnumDecl>();
@@ -240,6 +250,25 @@ namespace MuseDelphi.Compiler.Core
         public string Op = "";
         public Expr Left;
         public Expr Right;
+    }
+
+    public class SetElement
+    {
+        public Expr Low;
+        public Expr High; // null = single element, otherwise Low..High
+    }
+
+    // Set literal: [dMon, dWed..dFri], [] for the empty set.
+    public class SetLiteralExpr : Expr
+    {
+        public List<SetElement> Elements = new List<SetElement>();
+    }
+
+    // Parenthesized element list: array constant (10, 20, 30).
+    // Nested lists are ArrayLiteralExpr elements (multi-dim const).
+    public class ArrayLiteralExpr : Expr
+    {
+        public List<Expr> Elements = new List<Expr>();
     }
 
     public class UnaryExpr : Expr

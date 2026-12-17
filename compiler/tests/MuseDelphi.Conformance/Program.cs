@@ -1245,6 +1245,171 @@ namespace MuseDelphi.Conformance
             Check("db: using MuseDelphi.Db",
                 dbWith.Contains("using MuseDelphi.Db;"));
 
+            // Language batch 3: sets.
+            string setCode = Transpile(
+                "program T;\n" +
+                "type TDay = (dMon, dTue, dWed, dThu, dFri, dSat, dSun);\n" +
+                "  TDays = set of TDay;\n" +
+                "var days, weekend: TDays; ok: Boolean;\n" +
+                "begin\n" +
+                "  days := [dMon, dWed..dFri];\n" +
+                "  ok := dWed in days;\n" +
+                "  Include(days, dSat);\n" +
+                "  Exclude(days, dMon);\n" +
+                "  weekend := [dSat, dSun];\n" +
+                "  ok := days * weekend = [dSat];\n" +
+                "  days := days + weekend - [dSun];\n" +
+                "  ok := days <> [];\n" +
+                "end.\n");
+            Check("set: type alias maps to TSet",
+                setCode.Contains(
+                    "public static MuseDelphi.Runtime.TSet days"));
+            Check("set: literal with range",
+                setCode.Contains("new MuseDelphi.Runtime.TSet(") &&
+                setCode.Contains("MuseDelphi.Runtime.TSet.Range(") &&
+                setCode.Contains("TDay.dWed"));
+            Check("set: in operator",
+                setCode.Contains("days.Contains("));
+            Check("set: include/exclude value semantics",
+                setCode.Contains("days = days.With(") &&
+                setCode.Contains("days = days.Without("));
+            Check("set: intersect and equality",
+                setCode.Contains("(days * weekend) =="));
+            Check("set: union difference empty",
+                setCode.Contains("((days + weekend) - ") &&
+                setCode.Contains("!= new MuseDelphi.Runtime.TSet()"));
+
+            string charSet = Transpile(
+                "program T;\n" +
+                "var letters: set of Char; ok: Boolean;\n" +
+                "begin\n" +
+                "  letters := ['a'..'z'];\n" +
+                "  ok := 'm' in letters;\n" +
+                "end.\n");
+            Check("set: char range literal and in",
+                charSet.Contains("TSet.Range(((int)'a'), ((int)'z'))") &&
+                charSet.Contains("letters.Contains(((int)'m'))"));
+
+            // Language batch 3: arrays.
+            string arrayCode = Transpile(
+                "program T;\n" +
+                "const Scores: array[1..3] of Integer = (10, 20, 30);\n" +
+                "var nums: array[1..5] of Integer;\n" +
+                "  grid: array[0..1, 1..2] of Integer;\n" +
+                "  names: array of string;\n" +
+                "  i, n: Integer;\n" +
+                "begin\n" +
+                "  nums[1] := 9;\n" +
+                "  n := nums[i] + Scores[2];\n" +
+                "  grid[0, 1] := 7;\n" +
+                "  n := Low(nums) + High(nums);\n" +
+                "  SetLength(names, 3);\n" +
+                "  names[0] := 'a';\n" +
+                "  n := Length(names);\n" +
+                "end.\n");
+            Check("array: static decl allocated",
+                arrayCode.Contains("public static int[] nums = new int[5];"));
+            Check("array: index offset subtracted",
+                arrayCode.Contains("nums[(1 - (1))] = 9;") &&
+                arrayCode.Contains("nums[(i - (1))]") &&
+                arrayCode.Contains("Scores[(2 - (1))]"));
+            Check("array: multi-dim decl and index",
+                arrayCode.Contains("public static int[,] grid = new int[2, 2];") &&
+                arrayCode.Contains("grid[0, (1 - (1))] = 7;"));
+            Check("array: low high static bounds",
+                arrayCode.Contains("n = (1 + 5);"));
+            Check("array: dynamic setlength and length",
+                arrayCode.Contains(
+                    "public static string[] names = new string[0];") &&
+                arrayCode.Contains("System.Array.Resize(ref names, 3);") &&
+                arrayCode.Contains("n = SysUtils.Length(names);"));
+            Check("array: typed const readonly",
+                arrayCode.Contains(
+                    "public static readonly int[] Scores = " +
+                    "new int[] { 10, 20, 30 };"));
+
+            // Language batch 3: interfaces.
+            string ifaceCode = Transpile(
+                "program T;\n" +
+                "type IGreeter = interface\n" +
+                "    ['{7C4E2A10-3B5D-4E8F-9A01-0123456789AB}']\n" +
+                "    function Greet: string;\n" +
+                "    procedure Bump;\n" +
+                "    function GetCount: Integer;\n" +
+                "    property Count: Integer read GetCount;\n" +
+                "  end;\n" +
+                "  TGreeter = class(TInterfacedObject, IGreeter)\n" +
+                "  private FCount: Integer;\n" +
+                "  public\n" +
+                "    function Greet: string;\n" +
+                "    procedure Bump;\n" +
+                "    function GetCount: Integer;\n" +
+                "    property Count: Integer read GetCount;\n" +
+                "  end;\n" +
+                "var g: IGreeter; ok: Boolean; s: string;\n" +
+                "function TGreeter.Greet: string;\n" +
+                "begin Result := 'hi'; end;\n" +
+                "procedure TGreeter.Bump;\n" +
+                "begin FCount := FCount + 1; end;\n" +
+                "function TGreeter.GetCount: Integer;\n" +
+                "begin Result := FCount; end;\n" +
+                "begin\n" +
+                "  g := TGreeter.Create;\n" +
+                "  g.Bump;\n" +
+                "  s := g.Greet;\n" +
+                "  ok := g is IGreeter;\n" +
+                "  g := g as IGreeter;\n" +
+                "  ok := Supports(g, IGreeter);\n" +
+                "end.\n");
+            Check("interface: declaration with property",
+                ifaceCode.Contains("public interface IGreeter") &&
+                ifaceCode.Contains("string Greet();") &&
+                ifaceCode.Contains("int Count { get; }"));
+            Check("interface: class implements",
+                ifaceCode.Contains(
+                    "public class TGreeter : " +
+                    "MuseDelphi.Runtime.TInterfacedObject, IGreeter"));
+            Check("interface: var assign and call",
+                ifaceCode.Contains("g = new TGreeter();") &&
+                ifaceCode.Contains("g.Bump();") &&
+                ifaceCode.Contains("s = g.Greet();"));
+            Check("interface: is as supports",
+                ifaceCode.Contains("ok = (g is IGreeter);") &&
+                ifaceCode.Contains("g = ((IGreeter)(g));"));
+
+            // Language batch 3: Variant.
+            string variantCode = Transpile(
+                "program T;\n" +
+                "var v: Variant; n: Integer; s: string; ok: Boolean;\n" +
+                "begin\n" +
+                "  v := 40;\n" +
+                "  v := v + 2;\n" +
+                "  s := VarToStr(v);\n" +
+                "  v := 'hello';\n" +
+                "  s := 'variant ' + v;\n" +
+                "  v := 7;\n" +
+                "  n := v;\n" +
+                "  v := Null;\n" +
+                "  ok := VarIsNull(v);\n" +
+                "  ok := VarIsEmpty(v);\n" +
+                "end.\n");
+            Check("variant: type mapping and literal assign",
+                variantCode.Contains(
+                    "public static MuseDelphi.Runtime.Variant v;") &&
+                variantCode.Contains("v = 40;"));
+            Check("variant: arithmetic and VarToStr",
+                variantCode.Contains("v = (v + 2);") &&
+                variantCode.Contains("s = SysUtils.VarToStr(v);"));
+            Check("variant: string concat",
+                variantCode.Contains("s = (\"variant \" + v);"));
+            Check("variant: typed assign cast",
+                variantCode.Contains("n = (int)(v);"));
+            Check("variant: null and checks",
+                variantCode.Contains(
+                    "v = MuseDelphi.Runtime.Variant.Null;") &&
+                variantCode.Contains("ok = SysUtils.VarIsNull(v);") &&
+                variantCode.Contains("ok = SysUtils.VarIsEmpty(v);"));
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));

@@ -13,7 +13,8 @@ Delphi 7 이하 소스(.dpr/.pas/.dfm)를 C#으로 생성해 .NET 10
 ## 구조
 
 ```
-src/MuseDelphi.Runtime/       RTL 호환 (SysUtils 함수, TStringList, 예외)
+src/MuseDelphi.Runtime/       RTL 호환 (SysUtils 함수, TStringList, 예외,
+                              TSet/Variant/TInterfacedObject)
 src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
                               TLabel/TMemo/TCheckBox/TPanel + TGroupBox/
                               TRadioButton/TComboBox/TListBox/TImage/TShape/
@@ -42,7 +43,8 @@ src/MuseDelphi.IDE.Core/      헤드리스 IDE 코어 (.dpr 프로젝트 모델,
 src/MuseDelphi.IDE/           IDE 셸 (Windows, 최소)
 tests/MuseDelphi.Conformance/ 적합성 하네스 (변환/DFM 왕복/.dpr 파싱)
 samples/Hello/                콘솔 샘플
-samples/Language/             언어 확장 콘솔 샘플 (try/case/열거형/with/레코드/프로퍼티)
+samples/Language/             언어 확장 콘솔 샘플 (try/case/열거형/with/레코드/
+                              프로퍼티/집합/배열/인터페이스/Variant)
 ```
 
 ## 사용법 (예정, 미검증)
@@ -81,6 +83,21 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - 식: 정수/실수/문자열/True/False/nil 리터럴, 식별자, 멤버 접근,
   호출, 인덱스, 단항 -/not, 이항 + - * / div mod and or xor
   = <> < > <= >=, 괄호, 문자열 연결
+- 집합: type TDays = set of TDay; / set of Char / set of 1..10,
+  리터럴 [dMon, dWed..dFri]와 [], in, +(합집합) -(차집합)
+  *(교집합), =/<> 비교, <=/>= 부분집합, Include/Exclude.
+  Runtime TSet(서수 집합 구조체, 값 복사 의미 유지)
+- 배열: 정적 array[1..5] of Integer(Delphi 경계 유지, 인덱스에서
+  하한 차감), 다차원 array[0..1, 1..2], 동적 array of string,
+  SetLength(문자열 포함), Length/Low/High, 배열 상수
+  const A: array[1..3] of Integer = (10, 20, 30)
+- 인터페이스: type IFoo = interface ['{GUID}'] ... end;(GUID는
+  스킵), class(TInterfacedObject, IFoo) 구현, 인터페이스 변수
+  대입/호출, as/is, Supports. TInterfacedObject는 Runtime 자리
+  클래스(참조 카운팅은 명목상, 실제 수명은 GC)
+- Variant: Runtime Variant 구조체. 리터럴/타입값 대입과 연산
+  + - * /, 비교, VarToStr/VarIsNull/VarIsEmpty, Null/Unassigned.
+  타입 변수에 대입하면 명시 변환 캐스트를 삽입한다
 - 타입 매핑: Integer->int, string->string, Boolean->bool,
   Double/Real->double, Char->char, TObject->object, 그 외 이름 유지
 - Application.Initialize/CreateForm(TForm1, Form1)/Run 패턴
@@ -106,8 +123,12 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   flags는 읽지만 조상 폼 병합은 하지 않는다. 집합/ident(색상 등)/
   바이너리 데이터(Glyph.Data 등)/컬렉션/리스트 프로퍼티는 모델에
   보존되지만 InitializeComponent 생성에서는 TODO 주석으로 건너뛴다
-- 집합(set), 인터페이스, 제네릭, 배열 타입, 포인터/메모리,
-  asm 블록, Variant, 메서드 포인터 일반형
+- 제네릭, 포인터/메모리, asm 블록, 메서드 포인터 일반형.
+  집합/배열/인터페이스/Variant의 잔여: 열거형 타입 경계 배열
+  (array[TDay]), open array 리터럴 전달([1, 2]를 array of const
+  파라미터로), 다차원 SetLength, 인터페이스 GUID 기반
+  QueryInterface, Variant 배열/레코드, 동적 배열의 Assigned
+  (빈 배열로 초기화되어 Delphi의 nil과 다름)
 - 레코드 메서드/프로퍼티, variant part(case inside record: 파싱에서
   건너뜀), indexed/default 프로퍼티(파싱에서 건너뜀, 주석 생성),
   stored/default 지시자 무시

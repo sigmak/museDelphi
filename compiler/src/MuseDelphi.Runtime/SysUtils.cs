@@ -90,6 +90,51 @@ namespace MuseDelphi.Runtime
             return s == null ? 0 : s.Length;
         }
 
+        /// <summary>Delphi Length on arrays (dynamic or static).</summary>
+        public static int Length(Array a)
+        {
+            return a == null ? 0 : a.Length;
+        }
+
+        /// <summary>Delphi SetLength on a string: truncate or
+        /// pad with spaces to the new length.</summary>
+        public static string SetLength(string s, int newLength)
+        {
+            s = s ?? "";
+            if (newLength <= 0) return "";
+            if (s.Length > newLength) return s.Substring(0, newLength);
+            return s.PadRight(newLength);
+        }
+
+        // ---- Variants unit subset ----
+
+        public static string VarToStr(Variant value)
+        {
+            return value.ToString();
+        }
+
+        public static string VarToStrDef(Variant value, string def)
+        {
+            return value.IsNull || value.IsEmpty
+                ? def
+                : value.ToString();
+        }
+
+        public static bool VarIsNull(Variant value)
+        {
+            return value.IsNull;
+        }
+
+        public static bool VarIsEmpty(Variant value)
+        {
+            return value.IsEmpty;
+        }
+
+        public static bool VarIsClear(Variant value)
+        {
+            return value.IsNull || value.IsEmpty;
+        }
+
         public static bool SameText(string a, string b)
         {
             return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

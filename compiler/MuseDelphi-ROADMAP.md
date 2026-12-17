@@ -17,7 +17,14 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
 - [x] try/except/finally, raise, case, 열거형 (2026-12-16 구현,
   2026-12-17 Language 샘플 실행으로 검증)
 - [x] with, 레코드, 프로퍼티 (2026-12-17 구현, Language 샘플 실행 검증)
-- 집합, 배열, 인터페이스, Variant 부분 지원
+- 집합, 배열, 인터페이스, Variant 부분 지원 (2026-12-17 구현,
+  Windows 확인 대기): 집합은 Runtime TSet(서수 집합, 값 복사,
+  in/Include/Exclude/+ - */비교), 정적 배열은 Delphi 경계 유지 +
+  인덱스 오프셋 차감(다차원 포함), 동적 배열 SetLength/Length/
+  Low/High, 배열 상수, 인터페이스 선언(GUID 스킵)/구현/
+  as/is/Supports, TInterfacedObject 자리, Variant 구조체
+  (암시 변환 입력, 명시 변환 출력, 연산/비교, Null/Unassigned).
+  Language 샘플 확장, 검사 22개 추가(총 164개 예상)
 - [x] 바이너리 DFM 파싱 (TPF0 + 구형 리소스 래퍼, 전 값 타입,
   filer flags; Delphi 4 코퍼스 55개 Python 교차 확인,
   2026-12-17 02-CalculatorBinary 실행 검증)
