@@ -60,6 +60,19 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   실제 DB 프로바이더는 .NET 10 기본 프레임워크에 없어 NuGet
   (Microsoft.Data.SqlClient/System.Data.OleDb) + RegisterProvider
   등록 훅 방식. 샘플 examples/05-Db (인메모리 자기완결)
+- [x] 그리드류 컨트롤 (2026-12-17 구현, Windows 확인 대기):
+  TStringGrid/TDrawGrid(DataGridView 기반, ColCount/RowCount/
+  FixedCols/FixedRows는 frozen+음영으로 근사, Cells/ColWidths/
+  RowHeights 인덱서, Col/Row, OnSelectCell, Options의 goEditing
+  -> ReadOnly), TDBGrid(DataSource 행 표시, 컬럼 자동 생성,
+  선택 행 <-> 데이터셋 커서 양방향 동기화), TDBEdit/TDBText/
+  TDBNavigator(DataField/DataSource, 편집/포스트, 탐색 버튼),
+  TTreeView(Items.Add/AddChild/AddObject, Selected, OnChange),
+  TListView(Columns/Items/SubItems, ViewStyle, Selected).
+  TDataSet/TDataSource 변경 알림(Changed 이벤트) 추가,
+  Vcl이 Db를 참조. 샘플 examples/07-Grids, 검사 14개 추가
+  (총 193개 예상). DFM Items.Data/Columns 컬렉션, OnDrawCell,
+  DBGrid 셀 편집 반영은 TODO
 - 3rd party shim 프레임워크 + 첫 팩 1종
 - .NET 하이브리드 문법 (uses System.*, DotNet.Call 대응)
 

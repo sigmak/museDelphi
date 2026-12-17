@@ -35,7 +35,9 @@ namespace MuseDelphi.Compiler.Core
                 "TProgressBar", "TTrackBar", "TUpDown", "TDateTimePicker",
                 "TPageControl", "TTabSheet", "TTimer",
                 "TMainMenu", "TMenuItem", "TPopupMenu",
-                "TOpenDialog", "TSaveDialog"
+                "TOpenDialog", "TSaveDialog",
+                "TStringGrid", "TDrawGrid", "TDBGrid", "TDBEdit",
+                "TDBText", "TDBNavigator", "TTreeView", "TListView"
             };
 
         // DB components (MuseDelphi.Db): created as fields of the
@@ -406,13 +408,48 @@ namespace MuseDelphi.Compiler.Core
             if (IsIdent(value))
             {
                 string lower = name.ToLowerInvariant();
-                if (lower == "shape" || lower == "style")
+                if (lower == "shape" || lower == "style" ||
+                    lower == "viewstyle")
                 {
+                    string csIdentName = lower == "shape" ? "Shape"
+                        : lower == "style" ? "Style" : "ViewStyle";
                     sb.AppendLine("            " + target + "." +
-                        (lower == "shape" ? "Shape" : "Style") + " = " +
+                        csIdentName + " = " +
                         CodeGen.Quote(value) + ";");
                     return;
                 }
+            }
+
+            // Grid Options set: only goEditing/dgEditing is mapped
+            // (to ReadOnly); the rest of the set is visual detail
+            // DataGridView already approximates.
+            if (string.Equals(name, "Options",
+                    StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(node.ClassName, "TStringGrid",
+                        StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(node.ClassName, "TDrawGrid",
+                        StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(node.ClassName, "TDBGrid",
+                        StringComparison.OrdinalIgnoreCase)))
+            {
+                bool editing = value.IndexOf("goEditing",
+                        StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    value.IndexOf("dgEditing",
+                        StringComparison.OrdinalIgnoreCase) >= 0;
+                sb.AppendLine("            " + target + ".ReadOnly = " +
+                    (editing ? "false" : "true") + ";");
+                return;
+            }
+
+            // TDBNavigator VisibleButtons set, kept as text.
+            if (string.Equals(name, "VisibleButtons",
+                    StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(node.ClassName, "TDBNavigator",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                sb.AppendLine("            " + target +
+                    ".VisibleButtons = " + CodeGen.Quote(value) + ";");
+                return;
             }
 
             // Non-visual components have no geometry in WinForms;
@@ -541,6 +578,13 @@ namespace MuseDelphi.Compiler.Core
                 case "sorted": return "Sorted";
                 case "itemheight": return "ItemHeight";
                 case "multiselect": return "MultiSelect";
+                case "colcount": return "ColCount";
+                case "rowcount": return "RowCount";
+                case "fixedcols": return "FixedCols";
+                case "fixedrows": return "FixedRows";
+                case "defaultcolwidth": return "DefaultColWidth";
+                case "defaultrowheight": return "DefaultRowHeight";
+                case "datafield": return "DataField";
                 default: return null;
             }
         }

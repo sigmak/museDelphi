@@ -23,6 +23,8 @@
       Variant 검사 22개 추가)
 - [ ] 179 passed, 0 failed (폼 상속/프레임/데이터모듈 묶음:
       inherit/frame/datamodule/db dfm/compiler 검사 15개 추가)
+- [ ] 193 passed, 0 failed (그리드류 컨트롤 묶음:
+      grid/dbgrid/dbctl/tree/list 검사 14개 추가)
 
 ## 샘플 변환/실행
 
@@ -66,6 +68,15 @@
       raven 30, Frame button 클릭 시 Frame button clicked 확인
       (2026-12-17 버튼 클릭 시 레이블 변경 확인. 데이터모듈
       SuspendLayout 수정 후. 적합성 총수는 미보고)
+
+- [ ] 07-Grids: 변환 -> 빌드 -> 실행, StringGrid 고정 행/열과
+      셀 선택 레이블(Selected 1,1 = raven), TreeView 노드 선택
+      레이블(Node: Apple), ListView vsReport 행 클릭 레이블
+      (Item: raven), DBGrid 세 행 표시와 첫 행 선택, DBEdit
+      raven/DBText 30 표시, DBGrid 행 클릭 시 DBEdit/DBText
+      동기화, DBNavigator/Next (code) 버튼으로 데이터셋 이동 시
+      DBGrid 선택 행 동기화, DBEdit 수정 후 이동 시 DBGrid 반영
+      확인
 
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 

@@ -68,6 +68,22 @@ namespace MuseDelphi.Designer.Core
                 DefaultWidth = 28, DefaultHeight = 28 },
             new ControlInfo { ClassName = "TSaveDialog", DisplayName = "SaveDialog",
                 DefaultWidth = 28, DefaultHeight = 28 },
+            new ControlInfo { ClassName = "TStringGrid", DisplayName = "StringGrid",
+                DefaultWidth = 320, DefaultHeight = 160 },
+            new ControlInfo { ClassName = "TDrawGrid", DisplayName = "DrawGrid",
+                DefaultWidth = 320, DefaultHeight = 160 },
+            new ControlInfo { ClassName = "TDBGrid", DisplayName = "DBGrid",
+                DefaultWidth = 320, DefaultHeight = 160 },
+            new ControlInfo { ClassName = "TDBEdit", DisplayName = "DBEdit",
+                DefaultWidth = 121, DefaultHeight = 21 },
+            new ControlInfo { ClassName = "TDBText", DisplayName = "DBText",
+                DefaultWidth = 65, DefaultHeight = 17, HasCaption = true },
+            new ControlInfo { ClassName = "TDBNavigator", DisplayName = "DBNavigator",
+                DefaultWidth = 376, DefaultHeight = 26 },
+            new ControlInfo { ClassName = "TTreeView", DisplayName = "TreeView",
+                DefaultWidth = 185, DefaultHeight = 169 },
+            new ControlInfo { ClassName = "TListView", DisplayName = "ListView",
+                DefaultWidth = 250, DefaultHeight = 169 },
         };
 
         public static ControlInfo Find(string className)

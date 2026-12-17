@@ -22,7 +22,10 @@ src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TFrame/
                               TBevel/TStaticText/TProgressBar/TTrackBar/
                               TUpDown/TDateTimePicker/TPageControl/TTabSheet/
                               TTimer/TMainMenu/TMenuItem/TPopupMenu/
-                              TOpenDialog/TSaveDialog, Caption,
+                              TOpenDialog/TSaveDialog +
+                              TStringGrid/TDrawGrid/TDBGrid/TDBEdit/
+                              TDBText/TDBNavigator/TTreeView/TListView
+                              (Grids.cs, Db 참조), Caption,
                               TNotifyEvent/OnClick, Application)
 src/MuseDelphi.Indy/          Indy 호환 부분집합 (TIdTCPClient/Server,
                               TIdHTTP Get/Post, TIdFTP, TIdSMTP +
@@ -104,11 +107,24 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - Application.Initialize/CreateForm(TForm1, Form1)/Run 패턴
 - 텍스트 DFM 파싱/직렬화 왕복 (object/속성/중첩/end),
   DFM -> InitializeComponent 코드와 OnClick 등 이벤트 연결
-- VCL 컨트롤 27종(위 구조 참조) DFM -> InitializeComponent:
+- VCL 컨트롤 35종(위 구조 참조) DFM -> InitializeComponent:
   컨테이너 자식 연결(그룹박스/탭시트), Items.Strings/Lines.Strings
   문자열 리스트, Checked/ItemIndex/Position/Min/Max/Interval 등
   프로퍼티, 메뉴 트리(MainMenu/PopupMenu/MenuItem), 비시각
   컴포넌트(TTimer/다이얼로그)는 필드로만 생성
+- 그리드류: TStringGrid/TDrawGrid는 DataGridView 기반
+  (ColCount/RowCount/FixedCols/FixedRows, Cells[col,row]/
+  ColWidths/RowHeights 인덱서, Col/Row, OnClick/OnSelectCell,
+  Options의 goEditing -> ReadOnly 해제; 고정 셀은 frozen+음영
+  근사, OnDrawCell 미지원). TDBGrid는 DataSource 데이터셋 행
+  표시 + 컬럼 자동 생성 + 선택 행/데이터셋 커서 양방향 동기화
+  (셀 편집 반영 미지원). TDBEdit/TDBText/TDBNavigator는
+  DataField/DataSource 연결(편집 시 AutoEdit, 이탈 시 Post,
+  탐색 버튼). TTreeView Items.Add/AddChild/AddObject, Selected,
+  OnChange(노드 파라미터). TListView Columns/Items/SubItems,
+  ViewStyle(vsReport 등), Selected, OnClick/OnChange.
+  TDataSet/TDataSource는 Changed 이벤트로 DB 컨트롤에 알린다.
+  샘플 examples/07-Grids
 - 폼 상속/프레임/데이터모듈: generated C# 클래스가 Delphi 상속을
   유지한다(base 생성자가 조상 컨트롤을 만들고, 자손
   InitializeComponent는 `inherited` 노드의 프로퍼티 덮어쓰기와
@@ -165,8 +181,9 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   오버로드는 깨질 수 있다. Char 리터럴은 문자열로 생성되고,
   문자열 1-기반 인덱스(s[1])는 조정하지 않는다. Free는 GC 기준
   no-op으로, Create의 Owner 인자는 버리고 생성한다
-- VCL 컨트롤 27종 외 전부(그리드, 트리뷰, 리스트뷰 등), DB 컨트롤
-  (DBGrid 등)과 BDE, ADO 편집 반영(UpdateBatch),
+- VCL 컨트롤 35종 외 전부, DB 컨트롤 잔여(DFM Items.Data/
+  Columns 컬렉션, DBGrid 셀 편집 반영, TListView OnChange의
+  Delphi 시그니처)와 BDE, ADO 편집 반영(UpdateBatch),
   3rd party shim, Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
   MIME 첨부, FTP 액티브 모드 등). TImage.Picture/Glyph 등
   바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석

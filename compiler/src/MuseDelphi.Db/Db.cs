@@ -357,6 +357,41 @@ namespace MuseDelphi.Db
         /// <summary>The underlying table (.NET interop).</summary>
         public DataTable Table { get { return _table; } }
 
+        // Change notification for DB controls (TDBGrid/TDBEdit/...).
+        // Delphi data links listen to the dataset; the user-visible
+        // AfterScroll property is a single delegate the program may
+        // assign, so controls subscribe to this event instead.
+        // Raised on scroll/open/close/post/delete/cancel and when
+        // controls are re-enabled. Respecting DisableControls keeps
+        // a navigation loop from repainting controls mid-update.
+        public event Action<TDataSet> Changed;
+
+        private void RaiseChanged()
+        {
+            if (_disableCount == 0 && Changed != null) Changed(this);
+        }
+
+        // Row access for grid-style controls: recordIndex is
+        // 0-based over the current view (filter applied).
+        public string GetFieldName(int fieldIndex)
+        {
+            if (_table == null || fieldIndex < 0 ||
+                fieldIndex >= _table.Columns.Count)
+                return "";
+            return _table.Columns[fieldIndex].ColumnName;
+        }
+
+        public string GetValueText(int recordIndex, int fieldIndex)
+        {
+            if (recordIndex < 0 || recordIndex >= _view.Count ||
+                _table == null || fieldIndex < 0 ||
+                fieldIndex >= _table.Columns.Count)
+                return "";
+            DataRow row = _view[recordIndex];
+            object value = row[fieldIndex];
+            return row.IsNull(fieldIndex) ? "" : DbUtil.ToText(value);
+        }
+
         public TDataSetState State { get { return _state; } }
 
         public bool Active
@@ -393,6 +428,7 @@ namespace MuseDelphi.Db
             _pos = -1;
             _view = new List<DataRow>();
             Fire(AfterClose);
+            RaiseChanged();
         }
 
         protected void LoadTable(DataTable table)
@@ -411,6 +447,7 @@ namespace MuseDelphi.Db
         private void FireScroll()
         {
             Fire(AfterScroll);
+            RaiseChanged();
         }
 
         protected void CheckActive()
@@ -674,6 +711,7 @@ namespace MuseDelphi.Db
             _insertAt = _table.Rows.Count;
             _state = TDataSetState.dsInsert;
             Fire(AfterInsert);
+            RaiseChanged();
         }
 
         public void Insert()
@@ -687,6 +725,7 @@ namespace MuseDelphi.Db
                 ? _table.Rows.Count : _table.Rows.IndexOf(current);
             _state = TDataSetState.dsInsert;
             Fire(AfterInsert);
+            RaiseChanged();
         }
 
         public void Edit()
@@ -703,6 +742,7 @@ namespace MuseDelphi.Db
             _editRow.BeginEdit();
             _state = TDataSetState.dsEdit;
             Fire(AfterEdit);
+            RaiseChanged();
         }
 
         public void Post()
@@ -739,6 +779,7 @@ namespace MuseDelphi.Db
             _editRow = null;
             _state = TDataSetState.dsBrowse;
             Fire(AfterCancel);
+            RaiseChanged();
         }
 
         public void Delete()
@@ -763,6 +804,7 @@ namespace MuseDelphi.Db
         public void EnableControls()
         {
             if (_disableCount > 0) _disableCount--;
+            if (_disableCount == 0) RaiseChanged();
         }
 
         public bool ControlsDisabled
@@ -835,18 +877,61 @@ namespace MuseDelphi.Db
     }
 
     /// <summary>
-    /// Delphi TDataSource: model only for now (DB controls are a
-    /// later batch).
+    /// Delphi TDataSource: links DB controls to a dataset. Dataset
+    /// changes are forwarded to subscribed controls and to the
+    /// program's OnDataChange handler.
     /// </summary>
     public class TDataSource
     {
+        private TDataSet _dataSet;
+        private bool _enabled = true;
+
         public string Name { get; set; } = "";
-        public TDataSet DataSet { get; set; }
-        public bool Enabled { get; set; } = true;
+
+        // Control-side notification (see TDataSet.Changed).
+        public event Action<TDataSource> Changed;
+
+        public TDataSet DataSet
+        {
+            get { return _dataSet; }
+            set
+            {
+                if (_dataSet == value) return;
+                if (_dataSet != null)
+                    _dataSet.Changed -= OnDataSetChanged;
+                _dataSet = value;
+                if (_dataSet != null)
+                    _dataSet.Changed += OnDataSetChanged;
+                RaiseChanged();
+            }
+        }
+
+        public bool Enabled
+        {
+            get { return _enabled; }
+            set
+            {
+                if (_enabled == value) return;
+                _enabled = value;
+                RaiseChanged();
+            }
+        }
+
         public bool AutoEdit { get; set; } = true;
         public TDataChangeEvent OnDataChange { get; set; }
         public TDataSetNotifyEvent OnStateChange { get; set; }
         public TDataSetNotifyEvent OnUpdateData { get; set; }
+
+        private void OnDataSetChanged(TDataSet dataSet)
+        {
+            RaiseChanged();
+        }
+
+        private void RaiseChanged()
+        {
+            if (Changed != null) Changed(this);
+            if (OnDataChange != null) OnDataChange(this, null);
+        }
     }
 
     /// <summary>Delphi TParameter.</summary>

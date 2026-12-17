@@ -1710,6 +1710,183 @@ namespace MuseDelphi.Conformance
                 !menuDerivedCode.Contains(
                     "foreach (System.Windows.Forms.Control c"));
 
+            // Grid/tree/list/DB controls: DFM creation, deferred
+            // DataSource reference (dotted, through a data module
+            // global), Options/ViewStyle mapping, code usage.
+            string gridCode = Transpile(
+                "unit Unit1;\n" +
+                "interface\n" +
+                "uses SysUtils, Forms, StdCtrls, Grids, DBGrids, " +
+                "ComCtrls, DBCtrls;\n" +
+                "type\n" +
+                "  TForm1 = class(TForm)\n" +
+                "    StringGrid1: TStringGrid;\n" +
+                "    DrawGrid1: TDrawGrid;\n" +
+                "    DBGrid1: TDBGrid;\n" +
+                "    DBNavigator1: TDBNavigator;\n" +
+                "    DBEdit1: TDBEdit;\n" +
+                "    DBText1: TDBText;\n" +
+                "    TreeView1: TTreeView;\n" +
+                "    ListView1: TListView;\n" +
+                "    Label1: TLabel;\n" +
+                "    procedure FormCreate(Sender: TObject);\n" +
+                "    procedure StringGrid1SelectCell(Sender: TObject; " +
+                "ACol, ARow: Integer; var CanSelect: Boolean);\n" +
+                "    procedure TreeView1Change(Sender: TObject; " +
+                "Node: TTreeNode);\n" +
+                "  end;\n" +
+                "var Form1: TForm1;\n" +
+                "implementation\n" +
+                "{$R *.dfm}\n" +
+                "procedure TForm1.FormCreate(Sender: TObject);\n" +
+                "var root: TTreeNode; item: TListItem;\n" +
+                "begin\n" +
+                "  StringGrid1.Cells[1, 1] := 'raven';\n" +
+                "  Label1.Caption := StringGrid1.Cells[1, 1];\n" +
+                "  with StringGrid1 do\n" +
+                "  begin\n" +
+                "    ColCount := 3;\n" +
+                "    Cells[0, 0] := 'x';\n" +
+                "  end;\n" +
+                "  root := TreeView1.Items.Add(nil, 'Fruit');\n" +
+                "  TreeView1.Items.AddChild(root, 'Apple');\n" +
+                "  Label1.Caption := TreeView1.Selected.Text;\n" +
+                "  ListView1.Columns.Add;\n" +
+                "  item := ListView1.Items.Add;\n" +
+                "  item.Caption := 'raven';\n" +
+                "  item.SubItems.Add('30');\n" +
+                "  Label1.Caption := ListView1.Selected.Caption;\n" +
+                "end;\n" +
+                "procedure TForm1.StringGrid1SelectCell(Sender: TObject; " +
+                "ACol, ARow: Integer; var CanSelect: Boolean);\n" +
+                "begin\n" +
+                "  Label1.Caption := IntToStr(ACol);\n" +
+                "end;\n" +
+                "procedure TForm1.TreeView1Change(Sender: TObject; " +
+                "Node: TTreeNode);\n" +
+                "begin\n" +
+                "  Label1.Caption := Node.Text;\n" +
+                "end;\n" +
+                "end.\n",
+                DfmModel.Parse(
+                    "object Form1: TForm1\n" +
+                    "  Caption = 'Grids'\n" +
+                    "  OnCreate = FormCreate\n" +
+                    "  object StringGrid1: TStringGrid\n" +
+                    "    Left = 16\n    Top = 16\n" +
+                    "    Width = 320\n    Height = 160\n" +
+                    "    ColCount = 4\n    RowCount = 5\n" +
+                    "    FixedCols = 1\n    FixedRows = 1\n" +
+                    "    Options = [goFixedVertLine, goEditing]\n" +
+                    "    OnSelectCell = StringGrid1SelectCell\n" +
+                    "  end\n" +
+                    "  object DrawGrid1: TDrawGrid\n" +
+                    "    Left = 16\n    Top = 192\n" +
+                    "    ColCount = 3\n    RowCount = 3\n" +
+                    "  end\n" +
+                    "  object DBGrid1: TDBGrid\n" +
+                    "    Left = 16\n    Top = 216\n" +
+                    "    Width = 480\n    Height = 160\n" +
+                    "    DataSource = DataModule1.DataSource1\n" +
+                    "  end\n" +
+                    "  object DBNavigator1: TDBNavigator\n" +
+                    "    Left = 16\n    Top = 384\n" +
+                    "    DataSource = DataModule1.DataSource1\n" +
+                    "    VisibleButtons = [nbFirst, nbPrior, nbNext, " +
+                    "nbLast]\n" +
+                    "  end\n" +
+                    "  object DBEdit1: TDBEdit\n" +
+                    "    Left = 512\n    Top = 216\n" +
+                    "    DataField = 'Name'\n" +
+                    "    DataSource = DataModule1.DataSource1\n" +
+                    "  end\n" +
+                    "  object DBText1: TDBText\n" +
+                    "    Left = 512\n    Top = 248\n" +
+                    "    DataField = 'Age'\n" +
+                    "    DataSource = DataModule1.DataSource1\n" +
+                    "  end\n" +
+                    "  object TreeView1: TTreeView\n" +
+                    "    Left = 400\n    Top = 16\n" +
+                    "    OnChange = TreeView1Change\n" +
+                    "  end\n" +
+                    "  object ListView1: TListView\n" +
+                    "    Left = 592\n    Top = 16\n" +
+                    "    ViewStyle = vsReport\n" +
+                    "  end\n" +
+                    "  object Label1: TLabel\n" +
+                    "    Left = 16\n    Top = 184\n" +
+                    "    Caption = 'x'\n" +
+                    "  end\n" +
+                    "end\n"));
+            Check("grid: stringgrid created with counts and fixed",
+                gridCode.Contains(
+                    "this.StringGrid1 = new TStringGrid();") &&
+                gridCode.Contains("this.StringGrid1.ColCount = 4;") &&
+                gridCode.Contains("this.StringGrid1.RowCount = 5;") &&
+                gridCode.Contains("this.StringGrid1.FixedCols = 1;") &&
+                gridCode.Contains("this.StringGrid1.FixedRows = 1;") &&
+                gridCode.Contains(
+                    "this.Controls.Add(this.StringGrid1);"));
+            Check("grid: options goEditing maps to ReadOnly false",
+                gridCode.Contains("this.StringGrid1.ReadOnly = false;"));
+            Check("grid: drawgrid created",
+                gridCode.Contains("this.DrawGrid1 = new TDrawGrid();") &&
+                gridCode.Contains("this.DrawGrid1.ColCount = 3;"));
+            Check("grid: cells assign and read",
+                gridCode.Contains(
+                    "StringGrid1.Cells[1, 1] = \"raven\";") &&
+                gridCode.Contains("StringGrid1.Cells[1, 1]"));
+            Check("grid: with members qualified",
+                gridCode.Contains(".ColCount = 3;") &&
+                gridCode.Contains(".Cells[0, 0] = \"x\";"));
+            Check("grid: OnSelectCell wiring and ref handler",
+                gridCode.Contains(
+                    "this.StringGrid1.OnSelectCell = " +
+                    "StringGrid1SelectCell;") &&
+                gridCode.Contains("ref bool CanSelect"));
+            Check("dbgrid: created, dotted DataSource deferred",
+                gridCode.Contains("this.DBGrid1 = new TDBGrid();") &&
+                gridCode.Contains(
+                    "this.DBGrid1.DataSource = " +
+                    "DataModule1.DataSource1;") &&
+                gridCode.IndexOf("this.DBGrid1.DataSource =") >
+                    gridCode.IndexOf("this.DBGrid1 = new TDBGrid();"));
+            Check("dbctl: dbedit/dbtext datafield and datasource",
+                gridCode.Contains(
+                    "this.DBEdit1.DataField = \"Name\";") &&
+                gridCode.Contains(
+                    "this.DBText1.DataField = \"Age\";") &&
+                gridCode.Contains(
+                    "this.DBEdit1.DataSource = " +
+                    "DataModule1.DataSource1;"));
+            Check("dbctl: dbnavigator visiblebuttons kept",
+                gridCode.Contains(
+                    "this.DBNavigator1 = new TDBNavigator();") &&
+                gridCode.Contains("this.DBNavigator1.VisibleButtons ="));
+            Check("tree: add/addchild and selected text",
+                gridCode.Contains(
+                    "TreeView1.Items.Add(null, \"Fruit\")") &&
+                gridCode.Contains(
+                    "TreeView1.Items.AddChild(root, \"Apple\")") &&
+                gridCode.Contains("TreeView1.Selected.Text"));
+            Check("tree: OnChange wiring with node handler",
+                gridCode.Contains(
+                    "this.TreeView1.OnChange = TreeView1Change;") &&
+                gridCode.Contains("TTreeNode Node"));
+            Check("list: columns/items add, subitems, selected",
+                gridCode.Contains("ListView1.Columns.Add();") &&
+                gridCode.Contains("item = ListView1.Items.Add();") &&
+                gridCode.Contains("item.SubItems.Add(\"30\")") &&
+                gridCode.Contains("ListView1.Selected.Caption"));
+            Check("list: ViewStyle ident kept as string",
+                gridCode.Contains(
+                    "this.ListView1.ViewStyle = \"vsReport\";"));
+            Check("grid: designer catalog has grid controls",
+                ControlCatalog.Find("TStringGrid") != null &&
+                ControlCatalog.Find("TDBGrid") != null &&
+                ControlCatalog.Find("TTreeView") != null &&
+                ControlCatalog.Find("TListView") != null);
+
             // Whole project: the .dpr lists only the data module
             // and main unit; BaseUnit/FrameUnit are found next to
             // MainUnit through its uses clause. The main form

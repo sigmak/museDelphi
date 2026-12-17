@@ -72,7 +72,10 @@ namespace MuseDelphi.Compiler.Core
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "ReadLn", "ReadChar", "CheckMessages", "Execute",
-                "ShowModal", "ExecSQL"
+                "ShowModal", "ExecSQL",
+                // Collection Add without parentheses:
+                // item := ListView1.Items.Add;
+                "Add", "GetFirstNode"
             };
 
         private static readonly HashSet<string> BuiltinNames =
@@ -128,7 +131,10 @@ namespace MuseDelphi.Compiler.Core
                     "TGroupBox", "TRadioButton", "TComboBox", "TListBox",
                     "TImage", "TShape", "TBevel", "TStaticText",
                     "TProgressBar", "TTrackBar", "TUpDown",
-                    "TDateTimePicker", "TPageControl", "TTabSheet" })
+                    "TDateTimePicker", "TPageControl", "TTabSheet",
+                    "TStringGrid", "TDrawGrid", "TDBGrid", "TDBEdit",
+                    "TDBText", "TDBNavigator", "TTreeView",
+                    "TListView" })
             {
                 AddMember(control, "Caption", "string");
                 AddMember(control, "Text", "string");
@@ -206,6 +212,73 @@ namespace MuseDelphi.Compiler.Core
                 AddMember(host, "Name", "string");
             }
             AddMember("TFrame", "Caption", "string");
+            // Grid/tree/list/DB controls (MuseDelphi.Vcl Grids.cs).
+            foreach (string grid in new[] { "TStringGrid", "TDrawGrid" })
+            {
+                foreach (string m in new[] { "ColCount", "RowCount",
+                        "FixedCols", "FixedRows", "Col", "Row",
+                        "DefaultColWidth", "DefaultRowHeight" })
+                    AddMember(grid, m, "Integer");
+                AddMember(grid, "ColWidths", "TGridSizes");
+                AddMember(grid, "RowHeights", "TGridSizes");
+                AddMember(grid, "OnSelectCell", null);
+            }
+            AddMember("TStringGrid", "Cells", "TGridCells");
+            AddMember("TDBGrid", "DataSource", "TDataSource");
+            AddMember("TDBGrid", "Columns", "TDBGridColumns");
+            AddMember("TDBGridColumns", "Count", "Integer");
+            foreach (string m in new[] { "FieldName", "Title" })
+                AddMember("TDBGridColumn", m, "string");
+            AddMember("TDBGridColumn", "Width", "Integer");
+            AddMember("TDBGridColumn", "Visible", "Boolean");
+            foreach (string dbControl in new[] { "TDBEdit", "TDBText",
+                    "TDBNavigator" })
+                AddMember(dbControl, "DataSource", "TDataSource");
+            foreach (string dbField in new[] { "TDBEdit", "TDBText" })
+                AddMember(dbField, "DataField", "string");
+            AddMember("TDBNavigator", "VisibleButtons", "string");
+            AddMember("TTreeView", "Items", "TTreeNodes");
+            AddMember("TTreeView", "Selected", "TTreeNode");
+            AddMember("TTreeNodes", "Count", "Integer");
+            foreach (string m in new[] { "Add", "AddChild",
+                    "AddObject", "AddChildObject", "Clear" })
+                AddMember("TTreeNodes", m,
+                    m == "Clear" ? null : "TTreeNode");
+            AddMember("TTreeNodes", "GetFirstNode", "TTreeNode");
+            AddMember("TTreeNode", "Text", "string");
+            AddMember("TTreeNode", "Data", null);
+            AddMember("TTreeNode", "Selected", "Boolean");
+            AddMember("TTreeNode", "Index", "Integer");
+            AddMember("TTreeNode", "Level", "Integer");
+            AddMember("TTreeNode", "Parent", "TTreeNode");
+            AddMember("TTreeNode", "HasChildren", "Boolean");
+            AddMember("TTreeNode", "Count", "Integer");
+            foreach (string m in new[] { "Expand", "Collapse",
+                    "Delete", "MakeVisible" })
+                AddMember("TTreeNode", m, null);
+            AddMember("TListView", "Columns", "TListColumns");
+            AddMember("TListView", "Items", "TListItems");
+            AddMember("TListView", "Selected", "TListItem");
+            AddMember("TListView", "ViewStyle", "string");
+            AddMember("TListView", "ItemIndex", "Integer");
+            AddMember("TListView", "OnDblClick", null);
+            AddMember("TListColumns", "Count", "Integer");
+            AddMember("TListColumns", "Add", "TListColumn");
+            AddMember("TListColumns", "Clear", null);
+            AddMember("TListColumn", "Caption", "string");
+            AddMember("TListColumn", "Width", "Integer");
+            AddMember("TListItems", "Count", "Integer");
+            AddMember("TListItems", "Add", "TListItem");
+            AddMember("TListItems", "Clear", null);
+            AddMember("TListItem", "Caption", "string");
+            AddMember("TListItem", "SubItems", "TListSubItems");
+            AddMember("TListItem", "Data", null);
+            AddMember("TListItem", "Index", "Integer");
+            AddMember("TListItem", "Selected", "Boolean");
+            AddMember("TListItem", "Delete", null);
+            AddMember("TListSubItems", "Count", "Integer");
+            AddMember("TListSubItems", "Add", "Integer");
+            AddMember("TListSubItems", "Clear", null);
             // Indy compatibility types (MuseDelphi.Indy).
             foreach (string m in new[] { "Connect", "Disconnect",
                     "WriteLn", "Write" })
