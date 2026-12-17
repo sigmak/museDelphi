@@ -90,9 +90,10 @@
       `Value: 5 / Date: 2026-12-17` 표시, SpinEdit 값 변경과
       달력 날짜 선택 시 레이블 갱신 확인 (2026-12-17 실행 확인.
       적합성 총수는 미보고)
-- [ ] 09-Hybrid: 변환 -> 빌드 -> 실행, count=3 / raven /
+- [x] 09-Hybrid: 변환 -> 빌드 -> 실행, count=3 / raven /
       sigmak / muse / raven age=30 / max=7 / min=3 /
-      path=a\b.txt / via DotNet.Call 출력 확인
+      path=a\b.txt / via DotNet.Call 출력 확인 (2026-12-17 실행
+      확인. 적합성 총수는 미보고)
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

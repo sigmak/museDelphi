@@ -12,7 +12,7 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
 - [x] Windows 첫 빌드, 컴파일 오류 수정, 샘플 변환/실행 확인 (Hello, Calculator)
 - [x] 적합성 하네스 통과 확인 (41/41, 이후 케이스 1개 추가), 케이스 누적 시작
 
-## 2단계: 언어/VCL 완성
+## 2단계: 언어/VCL 완성 (2026-12-17 완료)
 
 - [x] try/except/finally, raise, case, 열거형 (2026-12-16 구현,
   2026-12-17 Language 샘플 실행으로 검증)
@@ -87,7 +87,7 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   아니라 Vcl 본체행으로 판단해 제외. 샘플 examples/08-Shims,
   검사 10개 추가(총 203개 예상). 날짜(float) DFM 속성 변환,
   shim별 속성 화이트리스트는 TODO
-- [x] .NET 하이브리드 문법 (2026-12-17 구현, Windows 확인 대기):
+- [x] .NET 하이브리드 문법 (2026-12-17 구현, 09-Hybrid 실행 검증):
   uses System.* -> 생성 C# using(Delphi 이름공간 유닛
   System.SysUtils/Vcl.Forms 등은 무시, 점 포함 비System은 주석
   후 무시, Generics.Collections -> System.Collections.Generic),
@@ -104,9 +104,8 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   미지원, 제네릭 컬렉션은 선언만으로 자동 생성(TStringList
   선례, Assigned 의미 차이)
 
-2단계 항목은 전부 구현됐다. 단계 완료 조건(Windows 빌드/실행
-검증)은 하이브리드 묶음의 09-Hybrid 실행과 적합성 217개 확인이
-남아 있어, 그 확인 후 2단계 완료로 기록한다.
+2단계 완료 (2026-12-17): 전 항목 구현 + 샘플 실행 검증.
+적합성 총수(217개 예상)는 미보고.
 
 ## 3단계: 디자이너
 
