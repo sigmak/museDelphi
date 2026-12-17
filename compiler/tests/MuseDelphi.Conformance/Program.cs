@@ -1608,7 +1608,8 @@ namespace MuseDelphi.Conformance
                     "this.DataSource1.DataSet =") >
                     dataModCode.IndexOf(
                         "this.ClientDataSet1 = new") &&
-                !dataModCode.Contains("this.Left = 200;"));
+                !dataModCode.Contains("this.Left = 200;") &&
+                !dataModCode.Contains("SuspendLayout"));
 
             // DB components on a form: SQL.Strings, Connection
             // reference, Active deferred after the connection.

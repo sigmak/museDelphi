@@ -122,7 +122,11 @@ namespace MuseDelphi.Compiler.Core
             var sb = new StringBuilder();
             sb.AppendLine("        private void InitializeComponent()");
             sb.AppendLine("        {");
-            sb.AppendLine("            this.SuspendLayout();");
+            // A data module is a plain Component, not a Control:
+            // it has no layout to suspend.
+            bool isDataModule = state.RootKind == "datamodule";
+            if (!isDataModule)
+                sb.AppendLine("            this.SuspendLayout();");
             // Inherited children only mean "already created by the
             // base constructor" under an inherited root; a stray
             // inherited/inline flag under a plain object root (as in
@@ -139,7 +143,8 @@ namespace MuseDelphi.Compiler.Core
             foreach (string line in state.DeferredActive)
                 sb.AppendLine(line);
             GenerateMenuOffset(sb, state, root);
-            sb.AppendLine("            this.ResumeLayout(false);");
+            if (!isDataModule)
+                sb.AppendLine("            this.ResumeLayout(false);");
             sb.AppendLine("        }");
             return sb.ToString();
         }
