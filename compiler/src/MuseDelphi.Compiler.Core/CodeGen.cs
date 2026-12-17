@@ -2157,7 +2157,20 @@ namespace MuseDelphi.Compiler.Core
                             ExprCode(call.Args[0], currentProc) + ")";
                     return "new " + typeCode + "()";
                 }
-                return ExprCode(call.Callee, currentProc) +
+                // A parenthesis-less member (Items.Add) gets "()"
+                // appended by ExprCode; when it is actually called
+                // with arguments, that empty pair must not remain
+                // (Add()("a") instead of Add("a")).
+                string calleeCode = ExprCode(call.Callee, currentProc);
+                string calleeName = memberCallee != null
+                    ? memberCallee.Name
+                    : calleeIdent != null ? calleeIdent.Name : null;
+                if (calleeName != null &&
+                    ParameterlessMethods.Contains(calleeName) &&
+                    calleeCode.EndsWith("()"))
+                    calleeCode = calleeCode.Substring(
+                        0, calleeCode.Length - 2);
+                return calleeCode +
                     "(" + ArgsCode(call, currentProc) + ")";
             }
             var index = expr as IndexExpr;
