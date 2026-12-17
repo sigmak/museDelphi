@@ -81,12 +81,13 @@
       확인 (2026-12-17 실행 확인. Add 인자 호출/프로그램명 충돌
       수정 후. 적합성 총수는 미보고)
 
-- [ ] 08-Shims: 변환 시 `shims: loaded 2 mapping(s)` 출력,
+- [x] 08-Shims: 변환 시 `shims: loaded 2 mapping(s)` 출력,
       생성 Shims.csproj에 MuseDelphi.Shims.Samples 참조 포함,
       빌드 -> 실행, 창 제목 Shims, SpinEdit 값 5(범위 0..10)와
       2026년 12월 달력(17일 선택, 월요일 시작), 레이블
       `Value: 5 / Date: 2026-12-17` 표시, SpinEdit 값 변경과
-      달력 날짜 선택 시 레이블 갱신 확인
+      달력 날짜 선택 시 레이블 갱신 확인 (2026-12-17 실행 확인.
+      적합성 총수는 미보고)
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

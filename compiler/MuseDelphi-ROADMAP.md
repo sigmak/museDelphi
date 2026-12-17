@@ -74,7 +74,7 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   (총 193개 예상). DFM Items.Data/Columns 컬렉션, OnDrawCell,
   DBGrid 셀 편집 반영은 TODO
 - [x] 3rd party shim 프레임워크 + 첫 팩 1종 (2026-12-17 구현,
-  Windows 확인 대기): 프로젝트 옆 musedelphic.shims.json 선언
+  08-Shims 실행 검증): 프로젝트 옆 musedelphic.shims.json 선언
   (Delphi 클래스명 -> C# 타입, 참조 .csproj/.dll 상대 경로,
   uses 유닛명, visual 여부). 매핑된 클래스는 DFM 컴포넌트
   생성/부모 연결/공통 속성 대입, 필드/변수 타입, Create가
