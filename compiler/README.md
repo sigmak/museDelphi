@@ -50,8 +50,11 @@ src/MuseDelphi.Designer.Core/ 헤드리스 디자이너 세션 (DFM 모델 편�
                               잠금, 앞/뒤 순서, 텍스트 DFM 저장)
 src/MuseDelphi.Designer.UI/   디자인 캔버스(8방향 핸들, 그룹 드래그,
                               러버밴드, 그리드 점, 컨텍스트 메뉴,
-                              단축키, 팔레트 배치), 팔레트,
-                              Object Inspector(다중 선택 공통 속성)
+                              단축키, 팔레트 배치), 카테고리/검색/
+                              아이콘 팔레트, Object Inspector
+                              (카테고리 그룹, Properties/Events 탭,
+                              다중 선택 공통 속성), 플랫 라이트
+                              테마(Theme)
 src/MuseDelphi.Designer/      디자이너 단독 셸 (Windows): DFM 열기
                               (텍스트/바이너리)/편집/텍스트 DFM 저장,
                               툴바(undo/redo/정렬/스냅/그리드),

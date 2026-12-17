@@ -48,9 +48,17 @@ namespace MuseDelphi.Designer
         {
             Width = 1100;
             Height = 700;
+            BackColor = Theme.PanelBack;
+            Font = Theme.UiFont;
             MinimumSize = new System.Drawing.Size(720, 480);
 
             var toolbar = new ToolStrip();
+            toolbar.Renderer = Theme.StripRenderer();
+            toolbar.BackColor = Theme.PanelBack;
+            toolbar.ForeColor = Theme.Text;
+            toolbar.Font = Theme.UiFont;
+            toolbar.GripStyle = ToolStripGripStyle.Hidden;
+            toolbar.Padding = new Padding(6, 4, 6, 4);
             var openButton = new ToolStripButton("Open...");
             var saveButton = new ToolStripButton("Save");
             var saveAsButton = new ToolStripButton("Save As...");
@@ -95,24 +103,37 @@ namespace MuseDelphi.Designer
             toolbar.Items.Add(gridButton);
 
             var statusStrip = new StatusStrip();
+            statusStrip.Renderer = Theme.StripRenderer();
+            statusStrip.BackColor = Theme.PanelBack;
+            statusStrip.ForeColor = Theme.MutedText;
+            statusStrip.Font = Theme.UiFontSmall;
+            statusStrip.SizingGrip = false;
             _statusLabel.Spring = true;
             _statusLabel.TextAlign =
                 System.Drawing.ContentAlignment.MiddleLeft;
             statusStrip.Items.Add(_statusLabel);
 
             var split = new SplitContainer();
+            split.BackColor = Theme.Border;
+            split.SplitterWidth = 1;
             split.Size = new System.Drawing.Size(1100, 660);
             split.Dock = DockStyle.Fill;
             split.Panel1MinSize = 160;
             split.Panel2MinSize = 200;
+            split.Panel1.BackColor = Theme.PanelBack;
+            split.Panel2.BackColor = Theme.Backdrop;
             _palette.Dock = DockStyle.Fill;
             split.Panel1.Controls.Add(_palette);
 
             var rightSplit = new SplitContainer();
+            rightSplit.BackColor = Theme.Border;
+            rightSplit.SplitterWidth = 1;
             rightSplit.Size = new System.Drawing.Size(900, 660);
             rightSplit.Dock = DockStyle.Fill;
             rightSplit.Panel1MinSize = 200;
             rightSplit.Panel2MinSize = 220;
+            rightSplit.Panel1.BackColor = Theme.Backdrop;
+            rightSplit.Panel2.BackColor = Theme.PanelBack;
             _canvas.Dock = DockStyle.Fill;
             _inspector.Dock = DockStyle.Fill;
             rightSplit.Panel1.Controls.Add(_canvas);

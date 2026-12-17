@@ -28,6 +28,8 @@ namespace MuseDelphi.Designer.UI
     /// </summary>
     public class DesignCanvas : UserControl
     {
+        private const int TitleBarHeight = 30;
+
         private DesignerSession _session;
         private Panel _surface;
         private readonly Dictionary<Control, DfmNode> _nodes =
@@ -62,7 +64,8 @@ namespace MuseDelphi.Designer.UI
 
         public DesignCanvas()
         {
-            BackColor = SystemColors.AppWorkspace;
+            BackColor = Theme.Backdrop;
+            Font = Theme.UiFont;
             AutoScroll = true;
             TabStop = true;
             DoubleBuffered = true;
@@ -86,11 +89,13 @@ namespace MuseDelphi.Designer.UI
 
             DfmNode root = _session.Root;
             _surface = new Panel();
-            _surface.Location = new Point(16, 16);
+            // Offset leaves room for the fake title bar painted
+            // above the surface; DFM coordinates stay untouched.
+            _surface.Location = new Point(24, 24 + TitleBarHeight);
             _surface.Size = new Size(
                 IntProp(root, "Width", 400), IntProp(root, "Height", 300));
-            _surface.BackColor = SystemColors.Control;
-            _surface.BorderStyle = BorderStyle.FixedSingle;
+            _surface.BackColor = Theme.Surface;
+            _surface.BorderStyle = BorderStyle.None;
             Register(_surface, root);
             _surface.Paint += OnSurfacePaint;
             foreach (DfmNode child in root.Children)
@@ -115,10 +120,10 @@ namespace MuseDelphi.Designer.UI
             // Invisible components stay visible on the canvas (grayed)
             // so they can still be selected and edited.
             if (BoolProp(node, "Visible", true) == false)
-                control.ForeColor = SystemColors.GrayText;
+                control.ForeColor = Theme.Locked;
             if (BoolProp(node, "Enabled", true) == false &&
                 !(control is Panel))
-                control.ForeColor = SystemColors.GrayText;
+                control.ForeColor = Theme.Locked;
             Register(control, node);
             if (IsContainer(node.ClassName))
             {
@@ -151,7 +156,15 @@ namespace MuseDelphi.Designer.UI
         {
             switch (node.ClassName)
             {
-                case "TButton": return new Button();
+                case "TButton":
+                    {
+                        var button = new Button();
+                        button.FlatStyle = FlatStyle.Flat;
+                        button.FlatAppearance.BorderColor = Theme.Border;
+                        button.BackColor = Theme.Surface;
+                        button.ForeColor = Theme.Text;
+                        return button;
+                    }
                 case "TEdit":
                 case "TDBEdit":
                     return new TextBox { ReadOnly = true };
@@ -168,7 +181,7 @@ namespace MuseDelphi.Designer.UI
                 case "TPanel":
                 case "TFrame":
                 case "TScrollBox":
-                    return new Panel { BorderStyle = BorderStyle.FixedSingle };
+                    return FlatPanel();
                 case "TGroupBox":
                     {
                         var box = new GroupBox();
@@ -180,8 +193,8 @@ namespace MuseDelphi.Designer.UI
                     {
                         var panel = new Panel
                         {
-                            BorderStyle = BorderStyle.FixedSingle,
-                            BackColor = SystemColors.Window
+                            BorderStyle = BorderStyle.None,
+                            BackColor = Theme.PanelBack
                         };
                         return panel;
                     }
@@ -201,7 +214,7 @@ namespace MuseDelphi.Designer.UI
                 case "TImage":
                 case "TShape":
                 case "TBevel":
-                    return new Panel { BorderStyle = BorderStyle.FixedSingle };
+                    return FlatPanel();
                 case "TStringGrid":
                 case "TDrawGrid":
                 case "TDBGrid":
@@ -216,16 +229,39 @@ namespace MuseDelphi.Designer.UI
             }
         }
 
+        private static Panel FlatPanel()
+        {
+            var panel = new Panel();
+            panel.BorderStyle = BorderStyle.None;
+            panel.BackColor = Theme.PanelBack;
+            panel.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border))
+                    e.Graphics.DrawRectangle(pen, 0, 0,
+                        panel.Width - 1, panel.Height - 1);
+            };
+            return panel;
+        }
+
         private static Label NamePlate(string text)
         {
-            return new Label
+            var plate = new Label
             {
                 Text = text,
-                BorderStyle = BorderStyle.FixedSingle,
-                BackColor = SystemColors.Info,
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.NamePlateBack,
+                ForeColor = Theme.MutedText,
+                Font = Theme.UiFontSmall,
                 TextAlign = ContentAlignment.MiddleCenter,
                 AutoEllipsis = true
             };
+            plate.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (var pen = new Pen(Theme.Border))
+                    e.Graphics.DrawRectangle(pen, 0, 0,
+                        plate.Width - 1, plate.Height - 1);
+            };
+            return plate;
         }
 
         private void Register(Control control, DfmNode node)
@@ -507,7 +543,7 @@ namespace MuseDelphi.Designer.UI
             EraseBand();
             _bandScreen = _surface.RectangleToScreen(surfaceRect);
             ControlPaint.DrawReversibleFrame(_bandScreen,
-                Color.DodgerBlue, FrameStyle.Dashed);
+                Theme.Accent, FrameStyle.Dashed);
             _bandDrawn = true;
         }
 
@@ -515,7 +551,7 @@ namespace MuseDelphi.Designer.UI
         {
             if (!_bandDrawn) return;
             ControlPaint.DrawReversibleFrame(_bandScreen,
-                Color.DodgerBlue, FrameStyle.Dashed);
+                Theme.Accent, FrameStyle.Dashed);
             _bandDrawn = false;
         }
 
@@ -686,6 +722,10 @@ namespace MuseDelphi.Designer.UI
         private void ShowContextMenu(Control control, Point at)
         {
             var menu = new ContextMenuStrip();
+            menu.Renderer = Theme.StripRenderer();
+            menu.Font = Theme.UiFont;
+            menu.BackColor = Theme.Surface;
+            menu.ForeColor = Theme.Text;
             bool hasSelection =
                 _session.EffectiveSelection().Count > 0;
             AddItem(menu, "Copy\tCtrl+C", hasSelection,
@@ -789,8 +829,7 @@ namespace MuseDelphi.Designer.UI
 
         private void DrawGridDots(Graphics graphics)
         {
-            using (var brush = new SolidBrush(
-                       SystemColors.ControlDark))
+            using (var brush = new SolidBrush(Theme.GridDot))
             {
                 for (int x = DesignerSession.GridSize;
                      x < _surface.Width; x += DesignerSession.GridSize)
@@ -804,10 +843,60 @@ namespace MuseDelphi.Designer.UI
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            if (_surface != null && _session != null)
+                DrawFormChrome(e.Graphics);
             // Only the root form border is visible from the canvas;
             // child borders are painted by the surface itself.
             if (_session != null && _session.Selected == _session.Root)
                 DrawSelection(e.Graphics, this);
+        }
+
+        /// <summary>
+        /// Fake window chrome around the form surface: soft shadow,
+        /// dark title bar with the form caption and window buttons.
+        /// Painted on the canvas, so DFM coordinates are unaffected.
+        /// </summary>
+        private void DrawFormChrome(Graphics graphics)
+        {
+            Rectangle surface = _surface.Bounds;
+            var card = new Rectangle(surface.X,
+                surface.Y - TitleBarHeight, surface.Width,
+                surface.Height + TitleBarHeight);
+            using (var shadow = new SolidBrush(Theme.Shadow))
+            {
+                graphics.FillRectangle(shadow, card.X + 3,
+                    card.Y + 5, card.Width, card.Height);
+            }
+            using (var title = new SolidBrush(Theme.TitleBarBack))
+                graphics.FillRectangle(title, card.X, card.Y,
+                    card.Width, TitleBarHeight);
+            using (var border = new Pen(Theme.Border))
+                graphics.DrawRectangle(border, card.X, card.Y,
+                    card.Width - 1, card.Height - 1);
+            string caption = StringProp(_session.Root, "Caption");
+            if (string.IsNullOrEmpty(caption))
+                caption = _session.Root.Name;
+            TextRenderer.DrawText(graphics, caption, Theme.UiFont,
+                new Rectangle(card.X + 12, card.Y,
+                    Math.Max(0, card.Width - 120), TitleBarHeight),
+                Theme.TitleBarText,
+                TextFormatFlags.VerticalCenter |
+                TextFormatFlags.Left |
+                TextFormatFlags.EndEllipsis);
+            // Minimize / maximize / close glyphs (decorative).
+            int glyphY = card.Y + TitleBarHeight / 2;
+            using (var pen = new Pen(Theme.TitleBarText))
+            {
+                int closeX = card.Right - 24;
+                graphics.DrawLine(pen, closeX - 4, glyphY - 4,
+                    closeX + 4, glyphY + 4);
+                graphics.DrawLine(pen, closeX - 4, glyphY + 4,
+                    closeX + 4, glyphY - 4);
+                graphics.DrawRectangle(pen, card.Right - 52,
+                    glyphY - 4, 8, 8);
+                graphics.DrawLine(pen, card.Right - 80, glyphY + 4,
+                    card.Right - 72, glyphY + 4);
+            }
         }
 
         private void DrawSelection(Graphics graphics, Control host)
@@ -824,7 +913,7 @@ namespace MuseDelphi.Designer.UI
                 bounds.Inflate(3, 3);
                 bool primary = node == _session.Selected;
                 bool locked = _session.IsLocked(node);
-                Color color = locked ? Color.Gray : Color.DodgerBlue;
+                Color color = locked ? Theme.Locked : Theme.Accent;
                 using (var pen = new Pen(color, primary ? 2 : 1))
                 {
                     if (!primary)
@@ -836,15 +925,18 @@ namespace MuseDelphi.Designer.UI
                 {
                     foreach (Rectangle handle in HandleRects(bounds))
                     {
-                        graphics.FillRectangle(
-                            locked ? Brushes.Gray : Brushes.DodgerBlue,
-                            handle);
+                        graphics.FillRectangle(Brushes.White, handle);
+                        using (var handlePen = new Pen(color))
+                            graphics.DrawRectangle(handlePen,
+                                handle.X, handle.Y,
+                                handle.Width - 1, handle.Height - 1);
                     }
                 }
                 if (locked)
                 {
                     graphics.DrawString("Locked",
-                        SystemFonts.SmallCaptionFont, Brushes.Gray,
+                        Theme.UiFontSmall,
+                        new SolidBrush(Theme.Locked),
                         bounds.Left, bounds.Top - 13);
                 }
             }

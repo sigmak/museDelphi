@@ -131,8 +131,17 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   정렬 버튼, 그리드 점 토글, 상태 표시줄(선택 개수/마우스 좌표/
   위치·크기), 다중 선택 인스펙터(공통 속성, 일괄 편집).
   검사 15개 추가 (총 244개 예상)
+- [x] UI 현대화 (2026-12-17 구현, 사용자 PC 확인 대기):
+  플랫 라이트 테마(Theme: 회색 배경/흰 표면/얇은 보더/파란
+  액센트/Segoe UI), 팔레트 카테고리 그룹(Standard/Additional/
+  Data Controls/Data Access/System/Menus & Dialogs)+검색 필터+
+  코드로 그린 16x16 아이콘, Object Inspector 헤더/카테고리
+  그룹/Properties·Events 탭(Events는 DFM에 저장된 On* 속성을
+  읽기 전용으로 표시, 편집은 미구현), 캔버스 그림자 카드+
+  폼 제목 바 흉내, 툴바/상태바/스플리터 플랫화. 다크 테마는
+  범위 밖
 - 남은 것: Object Inspector 이벤트 편집, 핸들러 스텁 생성과
-  .pas 연동, 팔레트 아이콘/줌
+  .pas 연동, 줌
 - Handel의 디자이너 UX 개념 참고 (코드 복사 아님)
 
 ## 4단계: IDE
