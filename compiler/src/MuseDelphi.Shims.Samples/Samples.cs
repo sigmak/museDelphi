@@ -228,7 +228,7 @@ namespace MuseDelphi.Shims.Samples
             SetDate(SelectionStart.AddYears(-1));
         }
 
-        private void SetDate(DateTime date)
+        private new void SetDate(DateTime date)
         {
             if (date < MinDate) date = MinDate;
             if (date > MaxDate) date = MaxDate;
@@ -250,17 +250,17 @@ namespace MuseDelphi.Shims.Samples
             return new DateTime(year, month, day);
         }
 
-        private static Day ParseDayOfWeek(string name)
+        private static System.Windows.Forms.Day ParseDayOfWeek(string name)
         {
             switch ((name ?? "").ToLowerInvariant())
             {
-                case "dowmonday": return Day.Monday;
-                case "dowtuesday": return Day.Tuesday;
-                case "dowwednesday": return Day.Wednesday;
-                case "dowthursday": return Day.Thursday;
-                case "dowfriday": return Day.Friday;
-                case "dowsaturday": return Day.Saturday;
-                default: return Day.Sunday;
+                case "dowmonday": return System.Windows.Forms.Day.Monday;
+                case "dowtuesday": return System.Windows.Forms.Day.Tuesday;
+                case "dowwednesday": return System.Windows.Forms.Day.Wednesday;
+                case "dowthursday": return System.Windows.Forms.Day.Thursday;
+                case "dowfriday": return System.Windows.Forms.Day.Friday;
+                case "dowsaturday": return System.Windows.Forms.Day.Saturday;
+                default: return System.Windows.Forms.Day.Sunday;
             }
         }
     }
