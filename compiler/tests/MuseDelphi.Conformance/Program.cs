@@ -1031,9 +1031,9 @@ namespace MuseDelphi.Conformance
             Check("designer: duplicate",
                 edit.DuplicateSelection() &&
                 edit.Selected.Name == "Button4");
-            string cut = edit.CutSelection();
-            Check("designer: cut removes",
-                cut != null && edit.Root.Find("Button4") == null &&
+            string cutText = edit.CutSelection();
+            Check("designer: cutText removes",
+                cutText != null && edit.Root.Find("Button4") == null &&
                 edit.Paste("not a fragment") == 0);
 
             edit.SelectNode(editB1);
