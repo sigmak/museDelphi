@@ -59,11 +59,13 @@
       (2026-12-17 실행 검증. 적합성은 수정 전 163/164,
       Null 매핑 수정 후 총수는 미보고)
 
-- [ ] 06-Inherit: 변환 -> 빌드 -> 실행, 창 제목 Inherited main
+- [x] 06-Inherit: 변환 -> 빌드 -> 실행, 창 제목 Inherited main
       form, Inherited label (overridden)/Inherited button/Data:
       raven 30/프레임 표시, Inherited button 클릭 시 Derived
       handler clicked, Next record 클릭 시 Data: muse 10 ->
       raven 30, Frame button 클릭 시 Frame button clicked 확인
+      (2026-12-17 버튼 클릭 시 레이블 변경 확인. 데이터모듈
+      SuspendLayout 수정 후. 적합성 총수는 미보고)
 
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
