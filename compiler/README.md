@@ -15,7 +15,8 @@ Delphi 7 이하 소스(.dpr/.pas/.dfm)를 C#으로 생성해 .NET 10
 ```
 src/MuseDelphi.Runtime/       RTL 호환 (SysUtils 함수, TStringList, 예외,
                               TSet/Variant/TInterfacedObject)
-src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TButton/TEdit/
+src/MuseDelphi.Vcl/           WinForms 위 VCL 래퍼 (TForm/TFrame/
+                              TDataModule/TButton/TEdit/
                               TLabel/TMemo/TCheckBox/TPanel + TGroupBox/
                               TRadioButton/TComboBox/TListBox/TImage/TShape/
                               TBevel/TStaticText/TProgressBar/TTrackBar/
@@ -108,6 +109,22 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   문자열 리스트, Checked/ItemIndex/Position/Min/Max/Interval 등
   프로퍼티, 메뉴 트리(MainMenu/PopupMenu/MenuItem), 비시각
   컴포넌트(TTimer/다이얼로그)는 필드로만 생성
+- 폼 상속/프레임/데이터모듈: generated C# 클래스가 Delphi 상속을
+  유지한다(base 생성자가 조상 컨트롤을 만들고, 자손
+  InitializeComponent는 `inherited` 노드의 프로퍼티 덮어쓰기와
+  신규 컨트롤만 처리). 핸들러는 virtual/override라 자손에서 같은
+  이름으로 재정의하면 조상 DFM의 OnClick도 자손 핸들러를 부른다.
+  OnCreate는 최하위 자손 생성자에서만 호출된다. `inline` 프레임은
+  프레임 인스턴스 생성 + 프레임 필드 경유 덮어쓰기
+  (this.Frame1.Button1), 데이터모듈은 TDataModule + DB 컴포넌트
+  (TClientDataSet/TDataSource/ADO) DFM 생성과
+  Application.CreateForm(TDataModule1, DataModule1) 변환,
+  DataModule1.ClientDataSet1 같은 교차 유닛 참조를 지원한다.
+  컴포넌트 참조 프로퍼티(DataSet/Connection/Menu/PopupMenu/
+  ActivePage)와 Active/Connected는 InitializeComponent 끝으로
+  지연 대입한다(Delphi 참조 fixup 방식). 변환은 2패스라 조상 폼/
+  프레임/데이터모듈이 다른 유닛에 있어도 되고, .dpr에 없는 uses
+  유닛은 참조 유닛 옆에서 찾는다. 샘플 examples/06-Inherit
 - 바이너리 DFM(TPF0) 파싱: Delphi 스트리밍 포맷 전체 값 타입
   (vaNull/vaList/vaInt8/16/32/64/vaExtended/vaString/vaIdent/
   vaFalse/vaTrue/vaBinary/vaSet/vaLString/vaNil/vaCollection/
@@ -119,8 +136,12 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - 소스 인코딩 감지: UTF-8 BOM/UTF-8/CP949 (CP949 디코딩 테이블 내장)
 
 미구현 (대표 항목):
-- 폼 상속(inherited)/인라인 프레임의 의미 처리 — 바이너리 DFM에서
-  flags는 읽지만 조상 폼 병합은 하지 않는다. 집합/ident(색상 등)/
+- 폼 상속/프레임/데이터모듈의 잔여: 조상 클래스나 프레임 클래스가
+  프로젝트에 없으면(3rd party 폼 등) 경고만 내고 inherited
+  컴포넌트는 생성되지 않는다. 프레임 인스턴스에 새로 추가한
+  컴포넌트, 프레임 핸들러를 호스트 DFM에서 이름으로 참조하는
+  경우, OnDestroy의 정확한 시점(폼 닫힘/Dispose)은 부분 지원이다.
+  집합/ident(색상 등)/
   바이너리 데이터(Glyph.Data 등)/컬렉션/리스트 프로퍼티는 모델에
   보존되지만 InitializeComponent 생성에서는 TODO 주석으로 건너뛴다
 - 제네릭, 포인터/메모리, asm 블록, 메서드 포인터 일반형.

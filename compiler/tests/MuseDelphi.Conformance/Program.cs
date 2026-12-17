@@ -1410,6 +1410,422 @@ namespace MuseDelphi.Conformance
                 variantCode.Contains("ok = SysUtils.VarIsNull(v);") &&
                 variantCode.Contains("ok = SysUtils.VarIsEmpty(v);"));
 
+            // Form inheritance / frames / data modules. The base
+            // form, frame and derived form live in different units,
+            // joined through a ProjectContext like Compiler does.
+            string baseSource =
+                "unit BaseUnit;\n" +
+                "interface\n" +
+                "uses Forms, StdCtrls;\n" +
+                "type\n" +
+                "  TBaseForm = class(TForm)\n" +
+                "    Label1: TLabel;\n" +
+                "    Button1: TButton;\n" +
+                "    procedure Button1Click(Sender: TObject);\n" +
+                "  end;\n" +
+                "var BaseForm: TBaseForm;\n" +
+                "implementation\n" +
+                "procedure TBaseForm.Button1Click(Sender: TObject);\n" +
+                "begin Label1.Caption := 'base'; end;\n" +
+                "end.\n";
+            DfmNode baseDfm = DfmModel.Parse(
+                "object BaseForm: TBaseForm\n" +
+                "  Caption = 'Base form'\n" +
+                "  object Label1: TLabel\n" +
+                "    Left = 16\n    Top = 16\n" +
+                "    Caption = 'Base label'\n  end\n" +
+                "  object Button1: TButton\n" +
+                "    Left = 16\n    Top = 48\n" +
+                "    Caption = 'Base button'\n" +
+                "    OnClick = Button1Click\n  end\n" +
+                "end\n");
+            string frameSource =
+                "unit FrameUnit;\n" +
+                "interface\n" +
+                "uses Forms, StdCtrls;\n" +
+                "type\n" +
+                "  TInfoFrame = class(TFrame)\n" +
+                "    FrameLabel: TLabel;\n" +
+                "    FrameButton: TButton;\n" +
+                "    procedure FrameButtonClick(Sender: TObject);\n" +
+                "  end;\n" +
+                "implementation\n" +
+                "procedure TInfoFrame.FrameButtonClick(Sender: TObject);\n" +
+                "begin FrameLabel.Caption := 'clicked'; end;\n" +
+                "end.\n";
+            DfmNode frameDfm = DfmModel.Parse(
+                "object InfoFrame: TInfoFrame\n" +
+                "  Left = 0\n  Top = 0\n  Width = 400\n  Height = 72\n" +
+                "  object FrameLabel: TLabel\n" +
+                "    Left = 8\n    Top = 8\n" +
+                "    Caption = 'Frame label'\n  end\n" +
+                "  object FrameButton: TButton\n" +
+                "    Left = 8\n    Top = 32\n" +
+                "    Caption = 'Frame button'\n" +
+                "    OnClick = FrameButtonClick\n  end\n" +
+                "end\n");
+            string derivedSource =
+                "unit MainUnit;\n" +
+                "interface\n" +
+                "uses Forms, StdCtrls, BaseUnit, FrameUnit;\n" +
+                "type\n" +
+                "  TMainForm = class(TBaseForm)\n" +
+                "    Label1: TLabel;\n" +
+                "    Button2: TButton;\n" +
+                "    InfoFrame1: TInfoFrame;\n" +
+                "    procedure FormCreate(Sender: TObject);\n" +
+                "    procedure Button1Click(Sender: TObject);\n" +
+                "    procedure NewClick(Sender: TObject);\n" +
+                "  end;\n" +
+                "var MainForm: TMainForm;\n" +
+                "implementation\n" +
+                "procedure TMainForm.FormCreate(Sender: TObject);\n" +
+                "begin end;\n" +
+                "procedure TMainForm.Button1Click(Sender: TObject);\n" +
+                "begin Label1.Caption := 'derived'; end;\n" +
+                "procedure TMainForm.NewClick(Sender: TObject);\n" +
+                "begin end;\n" +
+                "end.\n";
+            DfmNode derivedDfm = DfmModel.Parse(
+                "inherited MainForm: TMainForm\n" +
+                "  Caption = 'Derived form'\n" +
+                "  OnCreate = FormCreate\n" +
+                "  inherited Label1: TLabel\n" +
+                "    Caption = 'Derived label'\n  end\n" +
+                "  inherited Button1: TButton\n" +
+                "    OnClick = NewClick\n  end\n" +
+                "  object Button2: TButton\n" +
+                "    Left = 196\n    Top = 48\n" +
+                "    Caption = 'New button'\n  end\n" +
+                "  inline InfoFrame1: TInfoFrame\n" +
+                "    Left = 16\n    Top = 128\n" +
+                "    Width = 400\n    Height = 72\n" +
+                "    inherited FrameLabel: TLabel\n" +
+                "      Caption = 'Host frame label'\n    end\n" +
+                "  end\n" +
+                "end\n");
+            var inheritContext = new ProjectContext();
+            UnitNode baseUnit = new Parser(baseSource).ParseUnit();
+            UnitNode frameUnit = new Parser(frameSource).ParseUnit();
+            UnitNode derivedUnit = new Parser(derivedSource).ParseUnit();
+            inheritContext.AddUnit(baseUnit, baseDfm);
+            inheritContext.AddUnit(frameUnit, frameDfm);
+            inheritContext.AddUnit(derivedUnit, derivedDfm);
+            string baseCode = CodeGen.Generate(
+                baseUnit, baseDfm, inheritContext);
+            string frameCode = CodeGen.Generate(
+                frameUnit, frameDfm, inheritContext);
+            string derivedCode = CodeGen.Generate(
+                derivedUnit, derivedDfm, inheritContext);
+            Check("inherit: class keeps Delphi base",
+                derivedCode.Contains(
+                    "public class TMainForm : TBaseForm") &&
+                derivedCode.Contains(
+                    "this.Caption = \"Derived form\";"));
+            Check("inherit: override without recreating",
+                derivedCode.Contains(
+                    "this.Label1.Caption = \"Derived label\";") &&
+                !derivedCode.Contains("this.Label1 = new TLabel();") &&
+                !derivedCode.Contains("this.Button1 = new TButton();"));
+            Check("inherit: new control created and parented",
+                derivedCode.Contains(
+                    "this.Button2 = new TButton();") &&
+                derivedCode.Contains(
+                    "this.Controls.Add(this.Button2);"));
+            Check("inherit: virtual base, override derived handler",
+                baseCode.Contains(
+                    "public virtual void Button1Click(object Sender)") &&
+                derivedCode.Contains(
+                    "public override void Button1Click(object Sender)"));
+            Check("inherit: event rewired in derived DFM",
+                derivedCode.Contains(
+                    "this.Button1.OnClick = NewClick;"));
+            Check("inherit: redeclared inherited field skipped",
+                !derivedCode.Contains("public TLabel Label1;") &&
+                derivedCode.Contains(
+                    "// Label1: inherited field"));
+            Check("inherit: OnCreate most-derived guard",
+                derivedCode.Contains(
+                    "if (GetType() == typeof(TMainForm) && " +
+                    "OnCreate != null)"));
+            Check("frame: class and own controls generated",
+                frameCode.Contains(
+                    "public class TInfoFrame : TFrame") &&
+                frameCode.Contains(
+                    "this.FrameLabel = new TLabel();") &&
+                frameCode.Contains(
+                    "this.Controls.Add(this.FrameButton);"));
+            Check("frame: inline embed created and positioned",
+                derivedCode.Contains(
+                    "this.InfoFrame1 = new TInfoFrame();") &&
+                derivedCode.Contains(
+                    "this.Controls.Add(this.InfoFrame1);") &&
+                derivedCode.Contains("this.InfoFrame1.Left = 16;"));
+            Check("frame: inline child override through frame field",
+                derivedCode.Contains(
+                    "this.InfoFrame1.FrameLabel.Caption = " +
+                    "\"Host frame label\";") &&
+                !derivedCode.Contains(
+                    "this.FrameLabel = new TLabel();"));
+
+            // Data module: DB components in the DFM, DataSet
+            // reference deferred until both components exist
+            // (DataSource is declared before the dataset here).
+            string dataModCode = Transpile(
+                "unit DataModUnit;\n" +
+                "interface\n" +
+                "uses SysUtils, Classes, DB, DBClient;\n" +
+                "type\n" +
+                "  TDataModule1 = class(TDataModule)\n" +
+                "    DataSource1: TDataSource;\n" +
+                "    ClientDataSet1: TClientDataSet;\n" +
+                "    procedure DataModuleCreate(Sender: TObject);\n" +
+                "  end;\n" +
+                "var DataModule1: TDataModule1;\n" +
+                "implementation\n" +
+                "procedure TDataModule1.DataModuleCreate(Sender: TObject);\n" +
+                "begin end;\n" +
+                "end.\n",
+                DfmModel.Parse(
+                    "object DataModule1: TDataModule1\n" +
+                    "  Left = 200\n  Top = 120\n" +
+                    "  OnCreate = DataModuleCreate\n" +
+                    "  object DataSource1: TDataSource\n" +
+                    "    DataSet = ClientDataSet1\n" +
+                    "    Left = 24\n    Top = 64\n  end\n" +
+                    "  object ClientDataSet1: TClientDataSet\n" +
+                    "    Left = 24\n    Top = 16\n  end\n" +
+                    "end\n"));
+            Check("datamodule: components created, reference deferred",
+                dataModCode.Contains(
+                    "public class TDataModule1 : TDataModule") &&
+                dataModCode.Contains(
+                    "this.ClientDataSet1 = new TClientDataSet();") &&
+                dataModCode.Contains(
+                    "this.DataSource1.DataSet = " +
+                    "this.ClientDataSet1;") &&
+                dataModCode.IndexOf(
+                    "this.DataSource1.DataSet =") >
+                    dataModCode.IndexOf(
+                        "this.ClientDataSet1 = new") &&
+                !dataModCode.Contains("this.Left = 200;"));
+
+            // DB components on a form: SQL.Strings, Connection
+            // reference, Active deferred after the connection.
+            string dbFormCode = Transpile(
+                "unit Unit1;\n" +
+                "interface\n" +
+                "uses Forms, DB, ADODB;\n" +
+                "type\n" +
+                "  TForm1 = class(TForm)\n" +
+                "    ADOQuery1: TADOQuery;\n" +
+                "    ADOConnection1: TADOConnection;\n" +
+                "  end;\n" +
+                "var Form1: TForm1;\n" +
+                "implementation\n" +
+                "end.\n",
+                DfmModel.Parse(
+                    "object Form1: TForm1\n" +
+                    "  Caption = 'DB form'\n" +
+                    "  object ADOQuery1: TADOQuery\n" +
+                    "    Connection = ADOConnection1\n" +
+                    "    SQL.Strings = (\n" +
+                    "      'SELECT * FROM Users')\n" +
+                    "    Active = True\n" +
+                    "    Left = 24\n    Top = 16\n  end\n" +
+                    "  object ADOConnection1: TADOConnection\n" +
+                    "    ConnectionString = " +
+                    "'Provider=SQLOLEDB;Data Source=db'\n" +
+                    "    Connected = False\n" +
+                    "    Left = 24\n    Top = 64\n  end\n" +
+                    "end\n"));
+            Check("db dfm: sql strings, connection before active",
+                dbFormCode.Contains(
+                    "this.ADOQuery1.SQL.Add(\"SELECT * FROM Users\");") &&
+                dbFormCode.Contains(
+                    "this.ADOQuery1.Connection = " +
+                    "this.ADOConnection1;") &&
+                dbFormCode.IndexOf("this.ADOQuery1.Active = true;") >
+                    dbFormCode.IndexOf(
+                        "this.ADOQuery1.Connection =") &&
+                dbFormCode.IndexOf("this.ADOQuery1.Active = true;") >
+                    dbFormCode.IndexOf(
+                        "this.ADOConnection1.Connected = false;"));
+
+            // Derived form with an inherited main menu: only the
+            // newly added control shifts below the menu, inherited
+            // controls were already shifted by the base form.
+            var menuContext = new ProjectContext();
+            UnitNode menuBaseUnit = new Parser(
+                "unit BaseUnit;\n" +
+                "interface\n" +
+                "uses Forms, Menus, StdCtrls;\n" +
+                "type\n" +
+                "  TBaseForm = class(TForm)\n" +
+                "    MainMenu1: TMainMenu;\n" +
+                "    Button1: TButton;\n" +
+                "  end;\n" +
+                "var BaseForm: TBaseForm;\n" +
+                "implementation\n" +
+                "end.\n").ParseUnit();
+            DfmNode menuBaseDfm = DfmModel.Parse(
+                "object BaseForm: TBaseForm\n" +
+                "  Caption = 'Base'\n" +
+                "  object MainMenu1: TMainMenu\n" +
+                "    object File1: TMenuItem\n" +
+                "      Caption = 'File'\n    end\n  end\n" +
+                "  object Button1: TButton\n" +
+                "    Left = 16\n    Top = 16\n" +
+                "    Caption = 'Base'\n  end\n" +
+                "end\n");
+            UnitNode menuDerivedUnit = new Parser(
+                "unit MainUnit;\n" +
+                "interface\n" +
+                "uses Forms, StdCtrls, BaseUnit;\n" +
+                "type\n" +
+                "  TMainForm = class(TBaseForm)\n" +
+                "    Button2: TButton;\n" +
+                "  end;\n" +
+                "var MainForm: TMainForm;\n" +
+                "implementation\n" +
+                "end.\n").ParseUnit();
+            DfmNode menuDerivedDfm = DfmModel.Parse(
+                "inherited MainForm: TMainForm\n" +
+                "  Height = 300\n" +
+                "  inherited MainMenu1: TMainMenu\n  end\n" +
+                "  object Button2: TButton\n" +
+                "    Left = 16\n    Top = 48\n" +
+                "    Caption = 'New'\n  end\n" +
+                "end\n");
+            menuContext.AddUnit(menuBaseUnit, menuBaseDfm);
+            menuContext.AddUnit(menuDerivedUnit, menuDerivedDfm);
+            string menuDerivedCode = CodeGen.Generate(
+                menuDerivedUnit, menuDerivedDfm, menuContext);
+            Check("inherit: menu offset only for new controls",
+                menuDerivedCode.Contains(
+                    "this.Button2.Top += menuHeight;") &&
+                menuDerivedCode.Contains(
+                    "this.Height += menuHeight;") &&
+                !menuDerivedCode.Contains(
+                    "foreach (System.Windows.Forms.Control c"));
+
+            // Whole project: the .dpr lists only the data module
+            // and main unit; BaseUnit/FrameUnit are found next to
+            // MainUnit through its uses clause. The main form
+            // reaches the dataset through the data module global.
+            string inheritDir = Path.Combine(Path.GetTempPath(),
+                "musedelphi-inherit-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(inheritDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(inheritDir, "BaseUnit.pas"),
+                    baseSource);
+                File.WriteAllText(Path.Combine(inheritDir, "BaseUnit.dfm"),
+                    "object BaseForm: TBaseForm\n" +
+                    "  Caption = 'Base form'\n" +
+                    "  object Label1: TLabel\n" +
+                    "    Left = 16\n    Top = 16\n" +
+                    "    Caption = 'Base label'\n  end\n" +
+                    "  object Button1: TButton\n" +
+                    "    Left = 16\n    Top = 48\n" +
+                    "    Caption = 'Base button'\n" +
+                    "    OnClick = Button1Click\n  end\nend\n");
+                File.WriteAllText(Path.Combine(inheritDir, "FrameUnit.pas"),
+                    frameSource);
+                File.WriteAllText(Path.Combine(inheritDir, "FrameUnit.dfm"),
+                    "object InfoFrame: TInfoFrame\n" +
+                    "  Width = 400\n  Height = 72\n" +
+                    "  object FrameLabel: TLabel\n" +
+                    "    Left = 8\n    Top = 8\n" +
+                    "    Caption = 'Frame label'\n  end\nend\n");
+                File.WriteAllText(
+                    Path.Combine(inheritDir, "DataModUnit.pas"),
+                    "unit DataModUnit;\n" +
+                    "interface\n" +
+                    "uses SysUtils, Classes, DB, DBClient;\n" +
+                    "type\n" +
+                    "  TDataModule1 = class(TDataModule)\n" +
+                    "    ClientDataSet1: TClientDataSet;\n" +
+                    "  end;\n" +
+                    "var DataModule1: TDataModule1;\n" +
+                    "implementation\n" +
+                    "end.\n");
+                File.WriteAllText(
+                    Path.Combine(inheritDir, "DataModUnit.dfm"),
+                    "object DataModule1: TDataModule1\n" +
+                    "  object ClientDataSet1: TClientDataSet\n" +
+                    "    Left = 24\n    Top = 16\n  end\nend\n");
+                File.WriteAllText(Path.Combine(inheritDir, "MainUnit.pas"),
+                    "unit MainUnit;\n" +
+                    "interface\n" +
+                    "uses Forms, StdCtrls, BaseUnit, FrameUnit, " +
+                    "DataModUnit;\n" +
+                    "type\n" +
+                    "  TMainForm = class(TBaseForm)\n" +
+                    "    DataLabel: TLabel;\n" +
+                    "    InfoFrame1: TInfoFrame;\n" +
+                    "    procedure FormCreate(Sender: TObject);\n" +
+                    "  end;\n" +
+                    "var MainForm: TMainForm;\n" +
+                    "implementation\n" +
+                    "procedure TMainForm.FormCreate(Sender: TObject);\n" +
+                    "begin\n" +
+                    "  DataLabel.Caption := " +
+                    "DataModule1.ClientDataSet1." +
+                    "FieldByName('Name').AsString;\n" +
+                    "end;\n" +
+                    "end.\n");
+                File.WriteAllText(Path.Combine(inheritDir, "MainUnit.dfm"),
+                    "inherited MainForm: TMainForm\n" +
+                    "  Caption = 'Derived form'\n" +
+                    "  OnCreate = FormCreate\n" +
+                    "  object DataLabel: TLabel\n" +
+                    "    Left = 16\n    Top = 92\n" +
+                    "    Caption = 'Data'\n  end\n" +
+                    "  inline InfoFrame1: TInfoFrame\n" +
+                    "    Left = 16\n    Top = 128\n  end\nend\n");
+                string inheritDpr = Path.Combine(inheritDir, "Inherit.dpr");
+                File.WriteAllText(inheritDpr,
+                    "program Inherit;\n" +
+                    "uses\n" +
+                    "  Forms,\n" +
+                    "  DataModUnit in 'DataModUnit.pas' " +
+                    "{DataModule1: TDataModule},\n" +
+                    "  MainUnit in 'MainUnit.pas' {MainForm};\n" +
+                    "begin\n" +
+                    "  Application.Initialize;\n" +
+                    "  Application.CreateForm(TDataModule1, " +
+                    "DataModule1);\n" +
+                    "  Application.CreateForm(TMainForm, MainForm);\n" +
+                    "  Application.Run;\n" +
+                    "end.\n");
+                CompileResult inheritResult =
+                    MuseDelphi.Compiler.Core.Compiler.CompileProject(
+                        inheritDpr, Path.Combine(inheritDir, "out"),
+                        new CompilerOptions { EmitCs = true });
+                string inheritMain = File.ReadAllText(Path.Combine(
+                    inheritDir, "out", "obj", "MainUnit.cs"));
+                string inheritProgram = File.ReadAllText(Path.Combine(
+                    inheritDir, "out", "obj", "Inherit.cs"));
+                Check("compiler: sibling ancestor/frame units discovered",
+                    File.Exists(Path.Combine(
+                        inheritDir, "out", "obj", "BaseUnit.cs")) &&
+                    File.Exists(Path.Combine(
+                        inheritDir, "out", "obj", "FrameUnit.cs")) &&
+                    inheritResult.Messages.Count == 1);
+                Check("datamodule: CreateForm and cross-unit reference",
+                    inheritProgram.Contains(
+                        "Application.CreateForm<TDataModule1>" +
+                        "(out DataModule1);") &&
+                    inheritMain.Contains("using static DataModUnit;") &&
+                    inheritMain.Contains(
+                        "DataModule1.ClientDataSet1.FieldByName"));
+            }
+            finally
+            {
+                try { Directory.Delete(inheritDir, true); } catch { }
+            }
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));

@@ -10,11 +10,26 @@ namespace MuseDelphi.Vcl
 
     public class TForm : Form
     {
+        public TForm()
+        {
+            FormClosed += delegate
+            {
+                if (OnDestroy != null) OnDestroy(this);
+            };
+        }
+
         public string Caption
         {
             get { return Text; }
             set { Text = value ?? ""; }
         }
+
+        // Delphi OnCreate/OnDestroy. The generated constructor
+        // invokes OnCreate after InitializeComponent (only in the
+        // most-derived class, so a derived form's handler runs
+        // after its overrides and new controls exist).
+        public TNotifyEvent OnCreate { get; set; }
+        public TNotifyEvent OnDestroy { get; set; }
 
         public new void Show()
         {
@@ -24,6 +39,59 @@ namespace MuseDelphi.Vcl
         public int ShowModal()
         {
             return (int)ShowDialog();
+        }
+    }
+
+    /// <summary>
+    /// Delphi TFrame: a reusable control container. A frame unit's
+    /// DFM becomes its InitializeComponent; a form embeds it with
+    /// an `inline` DFM node, which creates the frame instance and
+    /// applies property overrides to its components.
+    /// </summary>
+    public class TFrame : UserControl
+    {
+        private string _caption = "";
+
+        public TFrame()
+        {
+            Click += delegate { if (OnClick != null) OnClick(this); };
+        }
+
+        public string Caption
+        {
+            get { return _caption; }
+            set { _caption = value ?? ""; }
+        }
+
+        public new TNotifyEvent OnClick { get; set; }
+        public TNotifyEvent OnCreate { get; set; }
+        public TNotifyEvent OnDestroy { get; set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && OnDestroy != null) OnDestroy(this);
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// Delphi TDataModule: a non-visual component container
+    /// (datasets, data sources, timers, ...). Created with
+    /// Application.CreateForm like a form; other units reach its
+    /// components through the global variable
+    /// (DataModule1.ClientDataSet1).
+    /// </summary>
+    public class TDataModule : System.ComponentModel.Component
+    {
+        public string Name { get; set; } = "";
+
+        public TNotifyEvent OnCreate { get; set; }
+        public TNotifyEvent OnDestroy { get; set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && OnDestroy != null) OnDestroy(this);
+            base.Dispose(disposing);
         }
     }
 
@@ -806,10 +874,15 @@ namespace MuseDelphi.Vcl
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
         }
 
-        public static void CreateForm<T>(out T form) where T : TForm, new()
+        // Delphi Application.CreateForm, also used for data
+        // modules: the first TForm created becomes the main form,
+        // data modules are simply constructed (their OnCreate runs
+        // from the generated constructor).
+        public static void CreateForm<T>(out T form) where T : class, new()
         {
             form = new T();
-            if (MainForm == null) MainForm = form;
+            TForm main = form as TForm;
+            if (MainForm == null && main != null) MainForm = main;
         }
 
         public static void Run()

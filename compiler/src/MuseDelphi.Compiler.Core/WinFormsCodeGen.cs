@@ -5,9 +5,24 @@ using System.Text;
 namespace MuseDelphi.Compiler.Core
 {
     /// <summary>
-    /// DFM model -> InitializeComponent C# code. Only the VCL wrapper
-    /// controls in MuseDelphi.Vcl are created; unknown component classes
-    /// (third-party, DB, ...) become comments for now.
+    /// DFM model -> InitializeComponent C# code. The VCL wrapper
+    /// controls in MuseDelphi.Vcl, the DB components in
+    /// MuseDelphi.Db, frame classes (inline nodes / TFrame
+    /// descendants) are created; unknown component classes
+    /// (third-party, ...) become comments for now.
+    ///
+    /// Form inheritance: the generated class keeps the Delphi base
+    /// class, so the base constructor has already created the
+    /// inherited components. An `inherited` node here therefore only
+    /// applies its property overrides to the existing field; it is
+    /// neither recreated nor re-parented. An `inline` frame node
+    /// creates the frame instance, and its `inherited` children apply
+    /// overrides through the frame field (this.Frame1.Button1).
+    /// Component-reference properties (DataSet, Connection, Menu,
+    /// ...) and Active/Connected are deferred to the end of
+    /// InitializeComponent, like Delphi's reference fixups, so a
+    /// reference to a component declared later in the DFM and an
+    /// Active=True that needs its Connection both work.
     /// </summary>
     public static class WinFormsCodeGen
     {
@@ -23,52 +38,132 @@ namespace MuseDelphi.Compiler.Core
                 "TOpenDialog", "TSaveDialog"
             };
 
-        // Non-visual components: created as form fields, but never
+        // DB components (MuseDelphi.Db): created as fields of the
+        // form/frame/data module, never added to a Controls
+        // collection. This is what makes a data module DFM (and DB
+        // components dropped on a form) generate working code.
+        private static readonly HashSet<string> DbComponents =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "TClientDataSet", "TDataSource", "TADOConnection",
+                "TADOQuery", "TADOTable", "TADODataSet", "TADOCommand"
+            };
+
+        // Non-visual components: created as fields, but never
         // added to a Controls collection (they are not Controls).
         private static readonly HashSet<string> NonVisual =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "TTimer", "TPopupMenu", "TOpenDialog", "TSaveDialog"
+                "TTimer", "TPopupMenu", "TOpenDialog", "TSaveDialog",
+                "TClientDataSet", "TDataSource", "TADOConnection",
+                "TADOQuery", "TADOTable", "TADODataSet", "TADOCommand"
+            };
+
+        // Event properties that do not start with "On" (TDataSet).
+        private static readonly HashSet<string> EventNames =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "AfterOpen", "BeforeClose", "AfterClose", "AfterScroll",
+                "BeforeScroll", "BeforeInsert", "AfterInsert",
+                "BeforeEdit", "AfterEdit", "BeforePost", "AfterPost",
+                "BeforeDelete", "AfterDelete", "BeforeCancel",
+                "AfterCancel"
             };
 
         public static bool IsKnownControl(string className)
         {
-            return KnownControls.Contains(className);
+            return KnownControls.Contains(className) ||
+                DbComponents.Contains(className);
+        }
+
+        private class GenState
+        {
+            public HashSet<string> Methods;
+            public ProjectContext Context;
+            public ClassDecl OwnerClass;
+            public string RootKind; // form / frame / datamodule / null
+            public HashSet<string> ComponentNames =
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public List<string> DeferredRefs = new List<string>();
+            public List<string> DeferredConnected = new List<string>();
+            public List<string> DeferredActive = new List<string>();
+            // Newly created top-level visual controls, for the menu
+            // offset in a derived form (inherited controls were
+            // already shifted by the base InitializeComponent).
+            public List<string> NewTopLevelVisual = new List<string>();
         }
 
         public static string GenerateInitializeComponent(
             DfmNode root, ICollection<string> methodNames)
         {
-            var methods = new HashSet<string>(
-                methodNames ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+            return GenerateInitializeComponent(
+                root, methodNames, null, null);
+        }
+
+        public static string GenerateInitializeComponent(
+            DfmNode root, ICollection<string> methodNames,
+            ProjectContext context, ClassDecl ownerClass)
+        {
+            var state = new GenState
+            {
+                Methods = new HashSet<string>(
+                    methodNames ?? new List<string>(),
+                    StringComparer.OrdinalIgnoreCase),
+                Context = context,
+                OwnerClass = ownerClass,
+                RootKind = context != null
+                    ? context.ClassKind(ownerClass ??
+                        context.FindClass(root.ClassName))
+                    : null
+            };
+            foreach (DfmNode child in root.Children)
+                CollectComponentNames(state, child);
+
             var sb = new StringBuilder();
             sb.AppendLine("        private void InitializeComponent()");
             sb.AppendLine("        {");
             sb.AppendLine("            this.SuspendLayout();");
+            // Inherited children only mean "already created by the
+            // base constructor" under an inherited root; a stray
+            // inherited/inline flag under a plain object root (as in
+            // synthetic DFMs) is treated as a normal component.
             foreach (DfmNode child in root.Children)
-                GenerateControl(sb, child, "this", root.ClassName, methods);
+                GenerateControl(sb, state, child, "this",
+                    root.ClassName, "this", root.Inherited, true);
             foreach (DfmProperty prop in root.Properties)
-                GenerateProperty(sb, "this", root, prop, methods);
-            if (HasMainMenu(root))
-            {
-                // Delphi control coordinates start below the menu
-                // bar; a WinForms MenuStrip sits inside the client
-                // area and would cover the top controls, so shift
-                // everything down by the menu height.
-                sb.AppendLine("            if (this.MainMenuStrip != null)");
-                sb.AppendLine("            {");
-                sb.AppendLine("                int menuHeight = this.MainMenuStrip.Height;");
-                sb.AppendLine("                foreach (System.Windows.Forms.Control c in this.Controls)");
-                sb.AppendLine("                    if (c != this.MainMenuStrip) c.Top += menuHeight;");
-                sb.AppendLine("                this.Height += menuHeight;");
-                sb.AppendLine("            }");
-            }
+                GenerateProperty(sb, state, "this", root, prop, true);
+            foreach (string line in state.DeferredRefs)
+                sb.AppendLine(line);
+            foreach (string line in state.DeferredConnected)
+                sb.AppendLine(line);
+            foreach (string line in state.DeferredActive)
+                sb.AppendLine(line);
+            GenerateMenuOffset(sb, state, root);
             sb.AppendLine("            this.ResumeLayout(false);");
             sb.AppendLine("        }");
             return sb.ToString();
         }
 
-        private static bool HasMainMenu(DfmNode root)
+        // Component names owned by this form/frame/data module.
+        // Descendants of an inline/inherited frame belong to the
+        // frame, not to the host, so they are not collected.
+        private static void CollectComponentNames(
+            GenState state, DfmNode node)
+        {
+            state.ComponentNames.Add(node.Name);
+            if (node.Inline || IsFrameNode(state, node)) return;
+            foreach (DfmNode child in node.Children)
+                CollectComponentNames(state, child);
+        }
+
+        private static bool IsFrameNode(GenState state, DfmNode node)
+        {
+            if (node.Inline) return true;
+            return state.Context != null &&
+                state.Context.IsFrameClass(node.ClassName);
+        }
+
+        public static bool HasMainMenu(DfmNode root)
         {
             foreach (DfmNode child in root.Children)
                 if (string.Equals(child.ClassName, "TMainMenu",
@@ -81,11 +176,72 @@ namespace MuseDelphi.Compiler.Core
             return false;
         }
 
-        private static void GenerateControl(
-            StringBuilder sb, DfmNode node, string parentExpr,
-            string parentClass, HashSet<string> methods)
+        // Delphi control coordinates start below the menu bar; a
+        // WinForms MenuStrip sits inside the client area and would
+        // cover the top controls, so shift them down by the menu
+        // height. In a derived form the base InitializeComponent
+        // already shifted the inherited controls (and grew the form
+        // height); only newly added top-level controls shift here,
+        // and a Height override needs the menu height added back.
+        private static void GenerateMenuOffset(
+            StringBuilder sb, GenState state, DfmNode root)
         {
-            if (!KnownControls.Contains(node.ClassName))
+            bool ancestorMenu = state.Context != null &&
+                state.OwnerClass != null &&
+                state.Context.AncestorHasMainMenu(state.OwnerClass);
+            bool inheritedMenuNode = false;
+            bool introducesMenu = false;
+            foreach (DfmNode child in root.Children)
+            {
+                if (!string.Equals(child.ClassName, "TMainMenu",
+                        StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (child.Inherited && root.Inherited)
+                    inheritedMenuNode = true;
+                else
+                    introducesMenu = true;
+            }
+            foreach (DfmProperty prop in root.Properties)
+                if (string.Equals(prop.Name, "Menu",
+                        StringComparison.OrdinalIgnoreCase))
+                    introducesMenu = true;
+
+            if (!ancestorMenu && !inheritedMenuNode && introducesMenu)
+            {
+                sb.AppendLine("            if (this.MainMenuStrip != null)");
+                sb.AppendLine("            {");
+                sb.AppendLine("                int menuHeight = this.MainMenuStrip.Height;");
+                sb.AppendLine("                foreach (System.Windows.Forms.Control c in this.Controls)");
+                sb.AppendLine("                    if (c != this.MainMenuStrip) c.Top += menuHeight;");
+                sb.AppendLine("                this.Height += menuHeight;");
+                sb.AppendLine("            }");
+                return;
+            }
+            if (!ancestorMenu && !inheritedMenuNode) return;
+            bool heightOverridden =
+                root.GetProperty("Height") != null;
+            if (state.NewTopLevelVisual.Count == 0 && !heightOverridden)
+                return;
+            sb.AppendLine("            if (this.MainMenuStrip != null)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                int menuHeight = this.MainMenuStrip.Height;");
+            foreach (string name in state.NewTopLevelVisual)
+                sb.AppendLine("                this." + name +
+                    ".Top += menuHeight;");
+            if (heightOverridden)
+                sb.AppendLine("                this.Height += menuHeight;");
+            sb.AppendLine("            }");
+        }
+
+        private static void GenerateControl(
+            StringBuilder sb, GenState state, DfmNode node,
+            string parentExpr, string parentClass, string fieldPrefix,
+            bool inheritedContext, bool isTopLevel)
+        {
+            bool isFrame = IsFrameNode(state, node);
+            bool known = KnownControls.Contains(node.ClassName) ||
+                DbComponents.Contains(node.ClassName) || isFrame;
+            if (!known)
             {
                 sb.AppendLine("            // TODO museDelphi: unsupported component " +
                     node.Name + ": " + node.ClassName);
@@ -93,28 +249,49 @@ namespace MuseDelphi.Compiler.Core
                 // containers, which real binary DFMs are full of;
                 // they attach to the parent.
                 foreach (DfmNode child in node.Children)
-                    GenerateControl(sb, child, parentExpr, parentClass, methods);
+                    GenerateControl(sb, state, child, parentExpr,
+                        parentClass, fieldPrefix, inheritedContext,
+                        isTopLevel);
                 return;
             }
-            string self = "this." + node.Name;
-            sb.AppendLine("            " + self + " = new " + node.ClassName + "();");
+
+            bool inherited = node.Inherited && inheritedContext;
+            // Fields of inherited components live where they were
+            // declared: on the form (this.X), or on the frame
+            // instance for a frame's components (this.Frame1.X).
+            // New components are always fields of the host class.
+            string self = inherited
+                ? fieldPrefix + "." + node.Name
+                : "this." + node.Name;
+            if (!inherited)
+                sb.AppendLine("            " + self + " = new " +
+                    node.ClassName + "();");
+
             // Children first so properties referencing them
             // (TPageControl.ActivePage) resolve to created fields.
+            // A frame's children are addressed through the frame
+            // field; other containers keep the host field prefix
+            // because Delphi component fields all live on the owner.
+            string childFieldPrefix = isFrame ? self : fieldPrefix;
+            bool childInheritedContext = inherited || isFrame;
             foreach (DfmNode child in node.Children)
-                GenerateControl(sb, child, self, node.ClassName, methods);
+                GenerateControl(sb, state, child, self, node.ClassName,
+                    childFieldPrefix, childInheritedContext, false);
+
             // Items.Strings first: DFM order puts ItemIndex before
             // the items, and WinForms rejects SelectedIndex on an
             // empty combo/list box.
             foreach (DfmProperty prop in node.Properties)
                 if (prop.Name.EndsWith(".Strings",
                         StringComparison.OrdinalIgnoreCase))
-                    GenerateProperty(sb, self, node, prop, methods);
+                    GenerateProperty(sb, state, self, node, prop, false);
             foreach (DfmProperty prop in node.Properties)
                 if (!prop.Name.EndsWith(".Strings",
                         StringComparison.OrdinalIgnoreCase))
-                    GenerateProperty(sb, self, node, prop, methods);
-            if (NonVisual.Contains(node.ClassName))
-                return;
+                    GenerateProperty(sb, state, self, node, prop, false);
+
+            if (inherited) return; // already parented by the base/frame
+            if (NonVisual.Contains(node.ClassName)) return;
             if (string.Equals(parentClass, "TMainMenu",
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(parentClass, "TPopupMenu",
@@ -130,20 +307,36 @@ namespace MuseDelphi.Compiler.Core
                     StringComparison.OrdinalIgnoreCase) &&
                 parentExpr == "this")
                 sb.AppendLine("            this.MainMenuStrip = " + self + ";");
+            if (isTopLevel && parentExpr == "this" &&
+                !string.Equals(node.ClassName, "TMainMenu",
+                    StringComparison.OrdinalIgnoreCase))
+                state.NewTopLevelVisual.Add(node.Name);
+        }
+
+        private static bool IsEventProperty(string name)
+        {
+            return name.StartsWith("On",
+                    StringComparison.OrdinalIgnoreCase) ||
+                EventNames.Contains(name);
         }
 
         private static void GenerateProperty(
-            StringBuilder sb, string target, DfmNode node,
-            DfmProperty prop, HashSet<string> methods)
+            StringBuilder sb, GenState state, string target,
+            DfmNode node, DfmProperty prop, bool isRoot)
         {
             string name = prop.Name;
             string value = prop.Value;
 
-            if (name.StartsWith("On", StringComparison.OrdinalIgnoreCase) &&
-                IsIdent(value) &&
-                !string.Equals(value, "nil", StringComparison.OrdinalIgnoreCase))
+            if (IsEventProperty(name) && IsIdent(value))
             {
-                if (methods.Contains(value))
+                if (string.Equals(value, "nil",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    // Clearing an inherited handler.
+                    sb.AppendLine("            " + target + "." + name +
+                        " = null;");
+                }
+                else if (state.Methods.Contains(value))
                     sb.AppendLine("            " + target + "." + name + " = " + value + ";");
                 else
                     sb.AppendLine("            // TODO museDelphi: handler not found: " +
@@ -151,8 +344,9 @@ namespace MuseDelphi.Compiler.Core
                 return;
             }
 
-            // Items.Strings / Lines.Strings: string list literal,
-            // one Add per item (text "( 'a' 'b' )" or binary vaList).
+            // Items.Strings / Lines.Strings / SQL.Strings: string
+            // list literal, one Add per item (text "( 'a' 'b' )" or
+            // binary vaList).
             if (name.EndsWith(".Strings", StringComparison.OrdinalIgnoreCase))
             {
                 string baseName = name.Substring(0, name.Length - ".Strings".Length);
@@ -161,7 +355,10 @@ namespace MuseDelphi.Compiler.Core
                     (string.Equals(baseName, "Items",
                         StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(baseName, "Lines",
-                        StringComparison.OrdinalIgnoreCase)))
+                        StringComparison.OrdinalIgnoreCase) ||
+                     (string.Equals(baseName, "SQL",
+                        StringComparison.OrdinalIgnoreCase) &&
+                      DbComponents.Contains(node.ClassName))))
                 {
                     foreach (string item in items)
                         sb.AppendLine("            " + target + "." + baseName +
@@ -170,29 +367,40 @@ namespace MuseDelphi.Compiler.Core
                 }
             }
 
-            // Component references stored as idents.
+            // Component references stored as idents: Menu,
+            // PopupMenu, ActivePage, and DB references (DataSet,
+            // Connection, DataSource), including a data module
+            // reference like DataModule1.ClientDataSet1. Deferred
+            // to the end of InitializeComponent (reference fixup).
+            string refProperty = ReferencePropertyName(name);
+            if (refProperty != null &&
+                (IsIdent(value) || IsDottedIdent(value)))
+            {
+                if (string.Equals(value, "nil",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    state.DeferredRefs.Add("            " + target + "." +
+                        refProperty + " = null;");
+                    return;
+                }
+                string valueExpr = null;
+                if (IsDottedIdent(value))
+                    valueExpr = value; // DataModule1.ClientDataSet1
+                else if (state.ComponentNames.Contains(value))
+                    valueExpr = "this." + value;
+                if (valueExpr != null)
+                {
+                    state.DeferredRefs.Add("            " + target + "." +
+                        refProperty + " = " + valueExpr + ";");
+                    return;
+                }
+                // Unknown component name: fall through to TODO.
+            }
+
+            // Enum idents kept as strings on the wrapper.
             if (IsIdent(value))
             {
                 string lower = name.ToLowerInvariant();
-                if (lower == "menu")
-                {
-                    sb.AppendLine("            " + target +
-                        ".MainMenuStrip = this." + value + ";");
-                    return;
-                }
-                if (lower == "popupmenu")
-                {
-                    sb.AppendLine("            " + target +
-                        ".ContextMenuStrip = this." + value + ";");
-                    return;
-                }
-                if (lower == "activepage")
-                {
-                    sb.AppendLine("            " + target +
-                        ".SelectedTab = this." + value + ";");
-                    return;
-                }
-                // Enum idents kept as strings on the wrapper.
                 if (lower == "shape" || lower == "style")
                 {
                     sb.AppendLine("            " + target + "." +
@@ -204,7 +412,9 @@ namespace MuseDelphi.Compiler.Core
 
             // Non-visual components have no geometry in WinForms;
             // Delphi stores design-time Left/Top for them anyway.
-            if (NonVisual.Contains(node.ClassName))
+            // The same holds for a data module root.
+            if (NonVisual.Contains(node.ClassName) ||
+                (isRoot && state.RootKind == "datamodule"))
             {
                 string lower = name.ToLowerInvariant();
                 if (lower == "left" || lower == "top" ||
@@ -213,7 +423,13 @@ namespace MuseDelphi.Compiler.Core
                     return;
             }
 
-            string csName = MapPropertyName(name);
+            string csName = DbComponents.Contains(node.ClassName)
+                ? MapDbPropertyName(name)
+                : isRoot && state.RootKind == "datamodule"
+                    ? (string.Equals(name, "Name",
+                        StringComparison.OrdinalIgnoreCase)
+                        ? "Name" : null)
+                    : MapPropertyName(name);
             string csValue = ConvertValue(prop);
             if (csName == null || csValue == null)
             {
@@ -225,7 +441,63 @@ namespace MuseDelphi.Compiler.Core
                     node.Name + "." + name + " = " + shown);
                 return;
             }
-            sb.AppendLine("            " + target + "." + csName + " = " + csValue + ";");
+            // Active/Connected open the dataset/connection; defer
+            // them until after the reference fixups so Connection
+            // and SQL are in place, whatever the DFM order was.
+            if (csName == "Connected")
+                state.DeferredConnected.Add("            " + target + "." +
+                    csName + " = " + csValue + ";");
+            else if (csName == "Active")
+                state.DeferredActive.Add("            " + target + "." +
+                    csName + " = " + csValue + ";");
+            else
+                sb.AppendLine("            " + target + "." + csName + " = " + csValue + ";");
+        }
+
+        private static string ReferencePropertyName(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "menu": return "MainMenuStrip";
+                case "popupmenu": return "ContextMenuStrip";
+                case "activepage": return "SelectedTab";
+                case "dataset": return "DataSet";
+                case "connection": return "Connection";
+                case "datasource": return "DataSource";
+                default: return null;
+            }
+        }
+
+        // Whitelist for DB components: only properties that exist
+        // on the MuseDelphi.Db classes are generated, the rest
+        // (Provider, MasterFields, FileName, ...) become TODOs.
+        private static string MapDbPropertyName(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "name": return "Name";
+                case "active": return "Active";
+                case "connected": return "Connected";
+                case "connectionstring": return "ConnectionString";
+                case "commandtext": return "CommandText";
+                case "tablename": return "TableName";
+                case "filter": return "Filter";
+                case "filtered": return "Filtered";
+                case "loginprompt": return "LoginPrompt";
+                case "enabled": return "Enabled";
+                case "autoedit": return "AutoEdit";
+                default: return null;
+            }
+        }
+
+        private static bool IsDottedIdent(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return false;
+            string[] parts = value.Split('.');
+            if (parts.Length < 2) return false;
+            foreach (string part in parts)
+                if (!IsIdent(part)) return false;
+            return true;
         }
 
         private static string MapPropertyName(string name)

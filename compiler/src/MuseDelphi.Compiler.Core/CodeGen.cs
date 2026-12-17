@@ -60,6 +60,10 @@ namespace MuseDelphi.Compiler.Core
             new Dictionary<string, HashSet<string>>();
         private static string _currentClassName;
         private static int _withCounter;
+        // Whole-project knowledge (ancestor forms, frames, data
+        // modules in other units); built from the single unit when
+        // the caller does not supply one.
+        private static ProjectContext _context;
 
         // Known parameterless methods of the compatibility types.
         // Delphi allows calling them without parentheses even in an
@@ -91,9 +95,22 @@ namespace MuseDelphi.Compiler.Core
 
         public static string Generate(UnitNode unit, DfmNode dfm = null)
         {
+            return Generate(unit, dfm, null);
+        }
+
+        public static string Generate(
+            UnitNode unit, DfmNode dfm, ProjectContext context)
+        {
+            _context = context;
+            if (_context == null)
+            {
+                _context = new ProjectContext();
+                _context.AddUnit(unit, dfm);
+            }
             _enumMembers = new Dictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase);
             BuildNameMaps(unit);
+            RegisterContextMembers();
             // Member names of the runtime/VCL/Indy compatibility types,
             // so 'with list do Add(...)' also qualifies. Only members
             // that exist on the generated C# types are listed.
@@ -106,7 +123,7 @@ namespace MuseDelphi.Compiler.Core
             foreach (string m in new[] { "Add", "Clear" })
                 AddMember("TMemoLines", m, null);
             AddMember("Exception", "Message", "string");
-            foreach (string control in new[] { "TForm", "TButton",
+            foreach (string control in new[] { "TForm", "TFrame", "TButton",
                     "TEdit", "TLabel", "TMemo", "TCheckBox", "TPanel",
                     "TGroupBox", "TRadioButton", "TComboBox", "TListBox",
                     "TImage", "TShape", "TBevel", "TStaticText",
@@ -181,6 +198,14 @@ namespace MuseDelphi.Compiler.Core
             }
             AddMember("TForm", "Close", null);
             AddMember("TForm", "ShowModal", "Integer");
+            foreach (string host in new[] { "TForm", "TFrame",
+                    "TDataModule" })
+            {
+                AddMember(host, "OnCreate", null);
+                AddMember(host, "OnDestroy", null);
+                AddMember(host, "Name", "string");
+            }
+            AddMember("TFrame", "Caption", "string");
             // Indy compatibility types (MuseDelphi.Indy).
             foreach (string m in new[] { "Connect", "Disconnect",
                     "WriteLn", "Write" })
@@ -385,10 +410,28 @@ namespace MuseDelphi.Compiler.Core
             sb.AppendLine("using static MuseDelphi.Runtime.SysUtils;");
             // Delphi units expose globals unqualified; using static on the
             // generated static class of each used unit approximates that.
+            var emittedStaticUsings = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase);
             foreach (UsesEntry entry in unit.Uses)
-                if (entry.Path != null)
-                    sb.AppendLine("using static " + entry.Name + ";");
-            if (!unit.IsProgram)
+            {
+                // A used project unit (ancestor form, frame, data
+                // module, ...) exposes its globals unqualified in
+                // Delphi; using static on its generated static class
+                // approximates that. Units outside the project keep
+                // the old behavior when named with a path.
+                bool inProject = _context.UnitNames.Contains(entry.Name);
+                bool hasStatic = _context.UnitsWithStaticClass
+                    .Contains(entry.Name);
+                if ((entry.Path != null && (!inProject || hasStatic)) ||
+                    (inProject && hasStatic))
+                {
+                    if (emittedStaticUsings.Add(entry.Name))
+                        sb.AppendLine("using static " + entry.Name + ";");
+                }
+            }
+            if (!unit.IsProgram &&
+                ProjectContext.HasStaticClass(unit) &&
+                emittedStaticUsings.Add(unit.Name))
                 sb.AppendLine("using static " + unit.Name + ";");
             sb.AppendLine();
 
@@ -878,6 +921,37 @@ namespace MuseDelphi.Compiler.Core
             }
         }
 
+        // Members of classes declared in other project units
+        // (ancestor forms, frames, data modules), including the
+        // members a class inherits, so with-qualification,
+        // parenthesis-less method calls and type inference see
+        // them like same-unit members.
+        private static void RegisterContextMembers()
+        {
+            if (_context == null) return;
+            foreach (ClassDecl cls in _context.Classes.Values)
+            {
+                _knownGlobals.Add(cls.Name);
+                var chain = new List<ClassDecl> { cls };
+                chain.AddRange(_context.Ancestors(cls));
+                foreach (ClassDecl decl in chain)
+                {
+                    foreach (FieldDecl field in decl.Fields)
+                        foreach (string name in field.Names)
+                            AddMember(cls.Name, name, field.TypeName);
+                    foreach (PropertyDecl prop in decl.Properties)
+                        AddMember(cls.Name, prop.Name, prop.TypeName);
+                    foreach (ProcDecl method in decl.Methods)
+                    {
+                        AddMember(cls.Name, method.Name,
+                            method.IsFunction
+                                ? method.ReturnType : null);
+                        AddMethodName(cls.Name, method.Name);
+                    }
+                }
+            }
+        }
+
         private static bool IsKnownName(string name, ProcDecl currentProc)
         {
             return IsKnownName(name, currentProc, true);
@@ -1065,10 +1139,27 @@ namespace MuseDelphi.Compiler.Core
                 foreach (DfmNode child in dfm.Children)
                     dfmChildren.Add(child.Name);
 
+            string classKind = _context == null
+                ? null : _context.ClassKind(cls);
+            var ancestorFields = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase);
+            if (_context != null)
+                foreach (ClassDecl ancestor in _context.Ancestors(cls))
+                    foreach (FieldDecl field in ancestor.Fields)
+                        foreach (string name in field.Names)
+                            ancestorFields.Add(name);
+
             foreach (FieldDecl field in cls.Fields)
             {
                 foreach (string name in field.Names)
                 {
+                    if (ancestorFields.Contains(name))
+                    {
+                        sb.AppendLine("    // " + name +
+                            ": inherited field, declared on the " +
+                            "ancestor class");
+                        continue;
+                    }
                     sb.Append("    public ").Append(MapType(field.TypeName))
                       .Append(' ').Append(name);
                     // Components present in the DFM are created by
@@ -1139,6 +1230,17 @@ namespace MuseDelphi.Compiler.Core
                 sb.AppendLine("    public " + cls.Name + "()");
                 sb.AppendLine("    {");
                 sb.AppendLine("        InitializeComponent();");
+                if (classKind != null)
+                {
+                    // Delphi fires OnCreate after the whole form
+                    // (including inherited parts) is streamed. The
+                    // base constructor runs first, so only the
+                    // most-derived class invokes it, after its own
+                    // InitializeComponent applied the overrides.
+                    sb.AppendLine("        if (GetType() == typeof(" +
+                        cls.Name + ") && OnCreate != null)");
+                    sb.AppendLine("            OnCreate(this);");
+                }
                 sb.AppendLine("    }");
             }
 
@@ -1153,7 +1255,8 @@ namespace MuseDelphi.Compiler.Core
                 ProcDecl impl;
                 if (implByName.TryGetValue(sig.Name, out impl))
                 {
-                    GenerateProc(sb, impl, "    public ");
+                    GenerateProc(sb, impl,
+                        MethodPrefix(cls, classKind, impl));
                     emitted.Add(sig.Name);
                 }
                 else
@@ -1167,23 +1270,75 @@ namespace MuseDelphi.Compiler.Core
                         ReturnType = sig.ReturnType,
                         Body = new List<Stmt>()
                     };
-                    GenerateProc(sb, empty, "    public ");
+                    GenerateProc(sb, empty,
+                        MethodPrefix(cls, classKind, empty));
                     emitted.Add(sig.Name);
                 }
             }
             foreach (ProcDecl impl in impls)
                 if (!emitted.Contains(impl.Name))
-                    GenerateProc(sb, impl, "    public ");
+                    GenerateProc(sb, impl,
+                        MethodPrefix(cls, classKind, impl));
 
             if (isDfmRoot)
             {
                 var dfmMethodNames = new List<string>();
                 foreach (ProcDecl sig in cls.Methods) dfmMethodNames.Add(sig.Name);
                 foreach (ProcDecl impl in impls) dfmMethodNames.Add(impl.Name);
-                sb.Append(WinFormsCodeGen.GenerateInitializeComponent(dfm, dfmMethodNames));
+                // A derived DFM may restate an event with an
+                // ancestor handler name.
+                if (_context != null)
+                    foreach (ClassDecl ancestor in
+                        _context.Ancestors(cls))
+                        foreach (ProcDecl sig in ancestor.Methods)
+                            dfmMethodNames.Add(sig.Name);
+                sb.Append(WinFormsCodeGen.GenerateInitializeComponent(
+                    dfm, dfmMethodNames, _context, cls));
             }
             sb.AppendLine("}");
             _currentClassName = null;
+        }
+
+        // Form/frame/data-module methods are virtual so an
+        // inherited event wired by the base InitializeComponent
+        // dispatches to a same-name handler in the derived class,
+        // like Delphi's by-name streaming lookup. A method whose
+        // signature matches an ancestor method becomes override.
+        private static string MethodPrefix(
+            ClassDecl cls, string classKind, ProcDecl proc)
+        {
+            if (classKind == null || _context == null)
+                return "    public ";
+            foreach (ClassDecl ancestor in _context.Ancestors(cls))
+                foreach (ProcDecl sig in ancestor.Methods)
+                    if (SameSignature(sig, proc))
+                        return "    public override ";
+            return "    public virtual ";
+        }
+
+        private static bool SameSignature(ProcDecl a, ProcDecl b)
+        {
+            if (!string.Equals(a.Name, b.Name,
+                    StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (a.IsFunction != b.IsFunction) return false;
+            if (a.IsFunction &&
+                MapType(a.ReturnType) != MapType(b.ReturnType))
+                return false;
+            var aParams = new List<string>();
+            foreach (ParamDecl param in a.Params)
+                foreach (string name in param.Names)
+                    aParams.Add((param.ByRef ? "ref " : "") +
+                        MapType(param.TypeName));
+            var bParams = new List<string>();
+            foreach (ParamDecl param in b.Params)
+                foreach (string name in param.Names)
+                    bParams.Add((param.ByRef ? "ref " : "") +
+                        MapType(param.TypeName));
+            if (aParams.Count != bParams.Count) return false;
+            for (int i = 0; i < aParams.Count; i++)
+                if (aParams[i] != bParams[i]) return false;
+            return true;
         }
 
         private static bool NeedsNew(string typeName)

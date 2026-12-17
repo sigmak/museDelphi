@@ -21,6 +21,8 @@
 - [ ] 142 passed, 0 failed (DB 묶음, db 검사 12개 추가)
 - [ ] 164 passed, 0 failed (언어 완성 묶음: 집합/배열/인터페이스/
       Variant 검사 22개 추가)
+- [ ] 179 passed, 0 failed (폼 상속/프레임/데이터모듈 묶음:
+      inherit/frame/datamodule/db dfm/compiler 검사 15개 추가)
 
 ## 샘플 변환/실행
 
@@ -56,6 +58,12 @@
       variant hello / variant total 7 / variant null 출력 확인
       (2026-12-17 실행 검증. 적합성은 수정 전 163/164,
       Null 매핑 수정 후 총수는 미보고)
+
+- [ ] 06-Inherit: 변환 -> 빌드 -> 실행, 창 제목 Inherited main
+      form, Inherited label (overridden)/Inherited button/Data:
+      raven 30/프레임 표시, Inherited button 클릭 시 Derived
+      handler clicked, Next record 클릭 시 Data: muse 10 ->
+      raven 30, Frame button 클릭 시 Frame button clicked 확인
 
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 

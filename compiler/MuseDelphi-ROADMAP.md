@@ -28,7 +28,15 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
 - [x] 바이너리 DFM 파싱 (TPF0 + 구형 리소스 래퍼, 전 값 타입,
   filer flags; Delphi 4 코퍼스 55개 Python 교차 확인,
   2026-12-17 02-CalculatorBinary 실행 검증)
-- 폼 상속/프레임/데이터 모듈 (flags는 읽음, 조상 병합 미구현)
+- [x] 폼 상속/프레임/데이터 모듈 (2026-12-17 구현, Windows 확인
+  대기): C# 클래스 상속 방식(base 생성자가 조상 컨트롤 생성,
+  자손 InitializeComponent는 inherited 덮어쓰기 + 신규 컨트롤만),
+  핸들러 virtual/override, OnCreate는 최하위 자손에서만 호출,
+  inline 프레임 임베드(프레임 필드 경유 덮어쓰기), TDataModule +
+  DB 컴포넌트(TClientDataSet/TDataSource/ADO) DFM 생성, 컴포넌트
+  참조(DataSet/Connection 등)와 Active/Connected 지연 대입,
+  프로젝트 전체 컨텍스트(ProjectContext)와 uses 형제 유닛 탐색.
+  샘플 examples/06-Inherit, 검사 15개 추가(총 179개 예상)
 - [x] VCL 컨트롤 확장 1차 (2026-12-17 구현, 03-Controls 실행 검증.
   ItemIndex 순서/메뉴 겹침 수정 포함):
   TGroupBox/TRadioButton/TComboBox/TListBox/TImage/TShape/TBevel/
