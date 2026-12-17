@@ -69,14 +69,15 @@
       (2026-12-17 버튼 클릭 시 레이블 변경 확인. 데이터모듈
       SuspendLayout 수정 후. 적합성 총수는 미보고)
 
-- [ ] 07-Grids: 변환 -> 빌드 -> 실행, StringGrid 고정 행/열과
+- [x] 07-Grids: 변환 -> 빌드 -> 실행, StringGrid 고정 행/열과
       셀 선택 레이블(Selected 1,1 = raven), TreeView 노드 선택
       레이블(Node: Apple), ListView vsReport 행 클릭 레이블
       (Item: raven), DBGrid 세 행 표시와 첫 행 선택, DBEdit
       raven/DBText 30 표시, DBGrid 행 클릭 시 DBEdit/DBText
       동기화, DBNavigator/Next (code) 버튼으로 데이터셋 이동 시
       DBGrid 선택 행 동기화, DBEdit 수정 후 이동 시 DBGrid 반영
-      확인
+      확인 (2026-12-17 실행 확인. Add 인자 호출/프로그램명 충돌
+      수정 후. 적합성 총수는 미보고)
 
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
