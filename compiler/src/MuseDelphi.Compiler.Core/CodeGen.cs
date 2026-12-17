@@ -91,7 +91,12 @@ namespace MuseDelphi.Compiler.Core
                 "Result", "Self", "this", "True", "False", "nil",
                 "Include", "Exclude", "SetLength", "Low", "High",
                 "VarToStr", "VarToStrDef", "VarIsNull", "VarIsEmpty",
-                "VarIsClear", "Supports"
+                "VarIsClear", "Supports",
+                // Hybrid .NET syntax roots: System.Math.Max(...),
+                // DotNet.Call('System.Math.Max', ...). Reserved in
+                // hybrid code; a variable of the same name would
+                // not be with-qualified.
+                "System", "DotNet"
                 // Null/Unassigned are deliberately not builtins: ExprCode
                 // maps them to Variant.Null/Unassigned when undeclared.
             };
@@ -491,6 +496,32 @@ namespace MuseDelphi.Compiler.Core
                     AddMember(t, m, null);
             }
 
+            // Hybrid generic collections (System.Collections.
+            // Generic): common members so 'with names do Add(x)'
+            // qualifies like TStringList. BaseTypeName strips the
+            // <...> argument list for the lookup.
+            foreach (string coll in new[] { "TList", "TObjectList",
+                    "List", "TQueue", "Queue", "TStack", "Stack",
+                    "THashSet", "HashSet" })
+            {
+                AddMember(coll, "Count", "Integer");
+                foreach (string m in new[] { "Add", "Clear",
+                        "Contains", "Remove", "IndexOf", "Sort",
+                        "Enqueue", "Dequeue", "Push", "Pop" })
+                    AddMember(coll, m, null);
+            }
+            foreach (string dict in new[] { "TDictionary",
+                    "Dictionary" })
+            {
+                AddMember(dict, "Count", "Integer");
+                AddMember(dict, "Keys", null);
+                AddMember(dict, "Values", null);
+                foreach (string m in new[] { "Add", "Clear",
+                        "ContainsKey", "ContainsValue", "Remove",
+                        "TryGetValue" })
+                    AddMember(dict, m, null);
+            }
+
             foreach (EnumDecl enumDecl in unit.Enums)
                 foreach (EnumMemberDecl member in enumDecl.Members)
                     _enumMembers[member.Name] = enumDecl.Name;
@@ -506,8 +537,17 @@ namespace MuseDelphi.Compiler.Core
             sb.AppendLine("using static MuseDelphi.Runtime.SysUtils;");
             // Delphi units expose globals unqualified; using static on the
             // generated static class of each used unit approximates that.
+            // Hybrid .NET syntax: uses System.Collections.Generic,
+            // System.IO etc. become plain C# using directives.
             var emittedStaticUsings = new HashSet<string>(
                 StringComparer.OrdinalIgnoreCase);
+            var emittedUsings = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                "System", "System.Collections.Generic",
+                "MuseDelphi.Runtime", "MuseDelphi.Vcl",
+                "MuseDelphi.Indy", "MuseDelphi.Db"
+            };
             foreach (UsesEntry entry in unit.Uses)
             {
                 // A used project unit (ancestor form, frame, data
@@ -523,7 +563,24 @@ namespace MuseDelphi.Compiler.Core
                 {
                     if (emittedStaticUsings.Add(entry.Name))
                         sb.AppendLine("using static " + entry.Name + ";");
+                    continue;
                 }
+                if (entry.Path != null || inProject)
+                    continue;
+                string ns = MapUsesNamespace(entry.Name);
+                if (ns == null)
+                {
+                    // Dotted name that is neither a System.*
+                    // namespace nor a known Delphi namespaced
+                    // unit: ignore it, but leave a trace in the
+                    // generated code instead of guessing a using
+                    // that may not exist.
+                    sb.AppendLine("// museDelphi: dotted uses '" +
+                        entry.Name + "' ignored (not a System.* " +
+                        "namespace; use DotNet.Call or a shim)");
+                }
+                else if (ns.Length > 0 && emittedUsings.Add(ns))
+                    sb.AppendLine("using " + ns + ";");
             }
             if (!unit.IsProgram &&
                 ProjectContext.HasStaticClass(unit) &&
@@ -1165,11 +1222,15 @@ namespace MuseDelphi.Compiler.Core
             var member = expr as MemberExpr;
             if (member != null)
             {
-                var targetIdent = member.Target as IdentExpr;
-                if (targetIdent != null &&
-                    string.Equals(member.Name, "Create",
+                if (string.Equals(member.Name, "Create",
                         StringComparison.OrdinalIgnoreCase))
-                    return targetIdent.Name;
+                {
+                    // TStringList.Create, TList<string>.Create,
+                    // System.Text.StringBuilder.Create: the type
+                    // text is the inferred type.
+                    string typePath = FlattenPath(member.Target);
+                    if (typePath != null) return typePath;
+                }
                 string targetType = InferType(member.Target, currentProc);
                 if (targetType == null) return null;
                 Dictionary<string, string> types;
@@ -1205,6 +1266,20 @@ namespace MuseDelphi.Compiler.Core
                     return StaticArrayElem(targetType);
                 if (targetType.EndsWith("[]"))
                     return targetType.Substring(0, targetType.Length - 2);
+                // Hybrid generic indexer: names[0] is the element
+                // type, ages['raven'] the dictionary value type.
+                List<string> genericArgs = GenericTypeArgs(targetType);
+                if (genericArgs != null && genericArgs.Count > 0)
+                {
+                    string baseName = BaseTypeName(targetType) ?? "";
+                    bool isDictionary =
+                        string.Equals(baseName, "TDictionary",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(baseName, "Dictionary",
+                            StringComparison.OrdinalIgnoreCase);
+                    return isDictionary && genericArgs.Count > 1
+                        ? genericArgs[1] : genericArgs[0];
+                }
                 return null;
             }
             if (expr is SetLiteralExpr)
@@ -1497,7 +1572,12 @@ namespace MuseDelphi.Compiler.Core
             if (resolved.EndsWith("[]"))
                 return " = " + ArrayAllocCode(resolved, "0");
             if (NeedsNew(typeName) ||
+                IsGenericCollection(resolved) ||
                 _recordTypes.Contains(BaseTypeName(typeName) ?? ""))
+                // Generic collections auto-create like TStringList
+                // (Delphi would leave them nil until Create;
+                // Assigned(list) therefore differs, as with
+                // TStringList and dynamic arrays).
                 return " = new " + MapType(typeName) + "()";
             if (MapType(typeName) == "string")
                 return " = \"\"";
@@ -1940,6 +2020,20 @@ namespace MuseDelphi.Compiler.Core
             var call = expr as CallExpr;
             var ident = expr as IdentExpr;
             var memberOnly = expr as MemberExpr;
+            // DotNet.Call as a statement: a valid target becomes
+            // the direct call via ExprCode below; an invalid one
+            // must be a bare comment (null; would not compile).
+            if (call != null && IsDotNetCall(call) &&
+                !IsValidDotNetCall(call))
+                return "/* TODO museDelphi: DotNet.Call needs a " +
+                    "string literal target like 'System.Math.Max' */";
+            if (memberOnly != null &&
+                string.Equals(memberOnly.Name, "Call",
+                    StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(RootIdentName(memberOnly.Target),
+                    "DotNet", StringComparison.OrdinalIgnoreCase))
+                return "/* TODO museDelphi: DotNet.Call needs a " +
+                    "string literal target like 'System.Math.Max' */";
             if (memberOnly != null &&
                 string.Equals(memberOnly.Name, "Free", StringComparison.OrdinalIgnoreCase))
                 return "/* " + ExprCode(memberOnly.Target, currentProc) + ".Free() */";
@@ -2063,6 +2157,94 @@ namespace MuseDelphi.Compiler.Core
             return ExprCode(target, currentProc);
         }
 
+        // Flatten an identifier/member chain to dotted text
+        // (System.Text.StringBuilder), or null when the target is
+        // not a plain path (call/index result, generic type text
+        // is an IdentExpr and flattens to itself).
+        private static string FlattenPath(Expr expr)
+        {
+            var ident = expr as IdentExpr;
+            if (ident != null) return ident.Name;
+            var member = expr as MemberExpr;
+            if (member != null)
+            {
+                string target = FlattenPath(member.Target);
+                if (target != null) return target + "." + member.Name;
+            }
+            return null;
+        }
+
+        private static string RootIdentName(Expr expr)
+        {
+            var ident = expr as IdentExpr;
+            if (ident != null) return ident.Name;
+            var member = expr as MemberExpr;
+            if (member != null) return RootIdentName(member.Target);
+            return null;
+        }
+
+        private static bool IsDotNetCall(CallExpr call)
+        {
+            var member = call != null ? call.Callee as MemberExpr : null;
+            if (member == null ||
+                !string.Equals(member.Name, "Call",
+                    StringComparison.OrdinalIgnoreCase))
+                return false;
+            var root = member.Target as IdentExpr;
+            return root != null &&
+                string.Equals(root.Name, "DotNet",
+                    StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 'System.Math.Max' style target: dot-separated
+        // identifiers only. Anything else (spaces, operators,
+        // generic brackets) is rejected so the escape hatch
+        // cannot smuggle arbitrary C# into the output.
+        private static bool IsDottedIdentPath(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (string segment in text.Split('.'))
+            {
+                if (segment.Length == 0) return false;
+                if (!char.IsLetter(segment[0]) && segment[0] != '_')
+                    return false;
+                foreach (char c in segment)
+                    if (!char.IsLetterOrDigit(c) && c != '_')
+                        return false;
+            }
+            return true;
+        }
+
+        // DotNet.Call('System.Math.Max', a, b) -> the direct C#
+        // call System.Math.Max(a, b). The first argument must be
+        // a string literal naming the target; otherwise a TODO
+        // comment plus null (statement context is handled in
+        // CallStmtCode, where null; would not compile).
+        private static string DotNetCallCode(
+            CallExpr call, ProcDecl currentProc)
+        {
+            var target = call.Args.Count > 0
+                ? call.Args[0] as LiteralExpr : null;
+            if (target == null || !target.IsString ||
+                !IsDottedIdentPath(target.Text))
+                return "null /* TODO museDelphi: DotNet.Call " +
+                    "needs a string literal target like " +
+                    "'System.Math.Max' */";
+            var parts = new List<string>();
+            for (int i = 1; i < call.Args.Count; i++)
+                parts.Add(ExprCode(call.Args[i], currentProc));
+            return target.Text + "(" +
+                string.Join(", ", parts) + ")";
+        }
+
+        private static bool IsValidDotNetCall(CallExpr call)
+        {
+            var target = call.Args.Count > 0
+                ? call.Args[0] as LiteralExpr : null;
+            return target != null && target.IsString &&
+                IsDottedIdentPath(target.Text);
+        }
+
         internal static string ExprCode(Expr expr, ProcDecl currentProc)
         {
             var lit = expr as LiteralExpr;
@@ -2108,22 +2290,52 @@ namespace MuseDelphi.Compiler.Core
             var member = expr as MemberExpr;
             if (member != null)
             {
-                // Parameterless constructor: TStringList.Create
-                var createTarget = member.Target as IdentExpr;
-                if (createTarget != null &&
-                    string.Equals(member.Name, "Create",
+                // Parameterless constructor: TStringList.Create,
+                // TList<string>.Create (generic type text rides
+                // in the IdentExpr name), and dotted .NET types:
+                // System.Text.StringBuilder.Create. A dotted path
+                // whose root is a known variable is a member
+                // access, not a type, so it is left alone.
+                if (string.Equals(member.Name, "Create",
                         StringComparison.OrdinalIgnoreCase))
-                    return "new " + MapType(createTarget.Name) + "()";
+                {
+                    string typePath = FlattenPath(member.Target);
+                    string rootName = RootIdentName(member.Target);
+                    bool rootIsVariable = rootName != null &&
+                        !string.Equals(rootName, "System",
+                            StringComparison.OrdinalIgnoreCase) &&
+                        (IsKnownName(rootName, currentProc, false) ||
+                         _unitVarTypes.ContainsKey(rootName));
+                    bool typeLike = member.Target is IdentExpr ||
+                        string.Equals(rootName, "System",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        (_context != null && rootName != null &&
+                         _context.FindClass(rootName) != null) ||
+                        !IsKnownName(rootName ?? "", currentProc, true);
+                    if (typePath != null && !rootIsVariable && typeLike)
+                        return "new " + MapType(typePath) + "()";
+                }
                 string memberCode = ExprCode(member.Target, currentProc) +
                     "." + member.Name;
-                if (ParameterlessMethods.Contains(member.Name) ||
-                    IsKnownMethodCall(member, currentProc))
+                // Hybrid static .NET access passes through as-is:
+                // System.DateTime.Now must not gain () from the
+                // parameterless-method table.
+                bool isSystemPath = string.Equals(
+                    RootIdentName(member.Target), "System",
+                    StringComparison.OrdinalIgnoreCase);
+                if (!isSystemPath &&
+                    (ParameterlessMethods.Contains(member.Name) ||
+                     IsKnownMethodCall(member, currentProc)))
                     memberCode += "()";
                 return memberCode;
             }
             var call = expr as CallExpr;
             if (call != null)
             {
+                // Hybrid escape hatch: DotNet.Call('System.Math.
+                // Max', a, b) becomes the direct C# call.
+                if (IsDotNetCall(call))
+                    return DotNetCallCode(call, currentProc);
                 var calleeIdent = call.Callee as IdentExpr;
                 if (calleeIdent != null)
                 {
@@ -2165,20 +2377,43 @@ namespace MuseDelphi.Compiler.Core
                 var memberCallee = call.Callee as MemberExpr;
                 if (memberCallee != null &&
                     string.Equals(memberCallee.Name, "Create", StringComparison.OrdinalIgnoreCase) &&
-                    memberCallee.Target is IdentExpr)
+                    FlattenPath(memberCallee.Target) != null)
                 {
                     // Delphi constructor pattern: TStringList.Create,
-                    // TForm1.Create(nil). Owner arguments are dropped,
-                    // but a string argument is an exception message:
-                    // raise Exception.Create('msg').
-                    string typeCode = MapType(
-                        ((IdentExpr)memberCallee.Target).Name);
-                    var message = call.Args.Count == 1
-                        ? call.Args[0] as LiteralExpr : null;
-                    if (message != null && message.IsString)
-                        return "new " + typeCode + "(" +
-                            ExprCode(call.Args[0], currentProc) + ")";
-                    return "new " + typeCode + "()";
+                    // TForm1.Create(nil), TList<string>.Create,
+                    // System.Text.StringBuilder.Create(100). Owner
+                    // arguments are dropped, but a string argument
+                    // is an exception message: raise Exception.
+                    // Create('msg'). For generic and dotted .NET
+                    // types, non-nil arguments are constructor
+                    // arguments and pass through (capacity etc.).
+                    string typePath = FlattenPath(memberCallee.Target);
+                    string rootName = RootIdentName(memberCallee.Target);
+                    bool rootIsVariable = rootName != null &&
+                        !string.Equals(rootName, "System",
+                            StringComparison.OrdinalIgnoreCase) &&
+                        (IsKnownName(rootName, currentProc, false) ||
+                         _unitVarTypes.ContainsKey(rootName));
+                    if (!rootIsVariable)
+                    {
+                        string typeCode = MapType(typePath);
+                        var message = call.Args.Count == 1
+                            ? call.Args[0] as LiteralExpr : null;
+                        if (message != null && message.IsString)
+                            return "new " + typeCode + "(" +
+                                ExprCode(call.Args[0], currentProc) + ")";
+                        bool hybridType =
+                            typePath.IndexOf('<') >= 0 ||
+                            typePath.IndexOf('.') >= 0;
+                        bool nilOnly = call.Args.Count == 1 &&
+                            call.Args[0] is LiteralExpr &&
+                            ((LiteralExpr)call.Args[0]).Text == "null";
+                        if (hybridType && call.Args.Count > 0 &&
+                            !nilOnly)
+                            return "new " + typeCode + "(" +
+                                ArgsCode(call, currentProc) + ")";
+                        return "new " + typeCode + "()";
+                    }
                 }
                 // A parenthesis-less member (Items.Add) gets "()"
                 // appended by ExprCode; when it is actually called
@@ -2440,6 +2675,196 @@ namespace MuseDelphi.Compiler.Core
             return sb.ToString();
         }
 
+        // Hybrid uses clause -> C# namespace. Returns the
+        // namespace to emit as a using directive, "" for a known
+        // Delphi (namespaced) unit that needs no using because the
+        // compatibility runtime covers it, or null for a dotted
+        // name we do not recognize (caller leaves a comment).
+        // Plain Delphi unit names (SysUtils, Forms, ...) return "".
+        private static string MapUsesNamespace(string usesName)
+        {
+            string name = usesName ?? "";
+            int dot = name.IndexOf('.');
+            if (dot < 0)
+            {
+                // uses System; is already in the generated header.
+                return "";
+            }
+            string lower = name.ToLowerInvariant();
+            // Delphi Generics.Collections is the .NET generic
+            // collections namespace in hybrid code.
+            if (lower == "generics.collections" ||
+                lower == "generics.defaults" ||
+                lower == "system.generics.collections" ||
+                lower == "system.generics.defaults")
+                return "System.Collections.Generic";
+            if (lower.StartsWith("system."))
+            {
+                // Delphi XE namespaced RTL units that happen to
+                // start with System. are not .NET namespaces
+                // (System.Math is a Delphi unit here, not the
+                // .NET class; write System.Math.Max in code).
+                string rest = lower.Substring("system.".Length);
+                switch (rest)
+                {
+                    case "sysutils":
+                    case "classes":
+                    case "types":
+                    case "variants":
+                    case "strutils":
+                    case "dateutils":
+                    case "character":
+                    case "uitypes":
+                    case "rtti":
+                    case "typinfo":
+                    case "syncobjs":
+                    case "contnrs":
+                    case "math":
+                    case "ioutils":
+                    case "netencoding":
+                        return "";
+                }
+                return ProperNamespaceCase(name);
+            }
+            // Other Delphi namespaced units (Vcl.Forms,
+            // Winapi.Windows, Data.DB, Xml.XMLDoc, ...): covered
+            // by the compatibility runtime, no using needed.
+            string root = lower.Substring(0, dot);
+            switch (root)
+            {
+                case "vcl":
+                case "winapi":
+                case "fmx":
+                case "data":
+                case "datasnap":
+                case "web":
+                case "soap":
+                case "xml":
+                case "ibx":
+                case "bde":
+                    return "";
+            }
+            return null;
+        }
+
+        // C# namespaces are case-sensitive; Delphi uses is not.
+        // Fix the casing of common System.* namespaces, keep the
+        // rest as written (with a capital System root).
+        private static string ProperNamespaceCase(string name)
+        {
+            switch (name.ToLowerInvariant())
+            {
+                case "system.collections.generic":
+                    return "System.Collections.Generic";
+                case "system.collections":
+                    return "System.Collections";
+                case "system.io": return "System.IO";
+                case "system.text": return "System.Text";
+                case "system.net": return "System.Net";
+                case "system.net.http": return "System.Net.Http";
+                case "system.threading": return "System.Threading";
+                case "system.threading.tasks":
+                    return "System.Threading.Tasks";
+                case "system.linq": return "System.Linq";
+                case "system.diagnostics":
+                    return "System.Diagnostics";
+                case "system.globalization":
+                    return "System.Globalization";
+                case "system.security.cryptography":
+                    return "System.Security.Cryptography";
+                case "system.xml": return "System.Xml";
+                case "system.data": return "System.Data";
+                case "system.drawing": return "System.Drawing";
+                case "system.windows.forms":
+                    return "System.Windows.Forms";
+                case "system.reflection":
+                    return "System.Reflection";
+                case "system.runtime.interopservices":
+                    return "System.Runtime.InteropServices";
+                default:
+                    return "System" + name.Substring(
+                        name.IndexOf('.'));
+            }
+        }
+
+        // Split "string, TList<Integer>, array[1..2] of string"
+        // style generic argument text at top-level commas.
+        private static List<string> SplitTypeArgs(string argsText)
+        {
+            var args = new List<string>();
+            int depth = 0;
+            int start = 0;
+            for (int i = 0; i < argsText.Length; i++)
+            {
+                char c = argsText[i];
+                if (c == '<' || c == '[' || c == '(') depth++;
+                else if (c == '>' || c == ']' || c == ')') depth--;
+                else if (c == ',' && depth == 0)
+                {
+                    args.Add(argsText.Substring(
+                        start, i - start).Trim());
+                    start = i + 1;
+                }
+            }
+            string lastArg = argsText.Substring(start).Trim();
+            if (lastArg.Length > 0) args.Add(lastArg);
+            return args;
+        }
+
+        // Generic type arguments of an encoded type, or null when
+        // the type is not generic (set/static-array encodings
+        // excluded; they have their own helpers).
+        private static List<string> GenericTypeArgs(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName) ||
+                IsSetType(typeName) || IsStaticArrayType(typeName))
+                return null;
+            int lt = typeName.IndexOf('<');
+            if (lt <= 0 || !typeName.EndsWith(">")) return null;
+            return SplitTypeArgs(typeName.Substring(
+                lt + 1, typeName.Length - lt - 2));
+        }
+
+        // Delphi Generics.Collections names and the plain .NET
+        // names both map to the fully qualified .NET type, so
+        // hybrid code works with or without the uses clause.
+        private static string MapGenericBase(string baseName)
+        {
+            string last = baseName;
+            int dot = baseName.LastIndexOf('.');
+            if (dot >= 0) last = baseName.Substring(dot + 1);
+            switch (last.ToLowerInvariant())
+            {
+                case "tlist":
+                case "tobjectlist":
+                case "list":
+                    return "System.Collections.Generic.List";
+                case "tdictionary":
+                case "dictionary":
+                    return "System.Collections.Generic.Dictionary";
+                case "tqueue":
+                case "queue":
+                    return "System.Collections.Generic.Queue";
+                case "tstack":
+                case "stack":
+                    return "System.Collections.Generic.Stack";
+                case "thashset":
+                case "hashset":
+                    return "System.Collections.Generic.HashSet";
+                default:
+                    return baseName;
+            }
+        }
+
+        private static bool IsGenericCollection(string typeName)
+        {
+            if (GenericTypeArgs(typeName) == null) return false;
+            string mapped = MapGenericBase(
+                typeName.Substring(0, typeName.IndexOf('<')));
+            return mapped.StartsWith(
+                "System.Collections.Generic.");
+        }
+
         public static string MapType(string typeName)
         {
             if (string.IsNullOrEmpty(typeName)) return "object";
@@ -2453,14 +2878,35 @@ namespace MuseDelphi.Compiler.Core
             }
             if (typeName.EndsWith("[]"))
                 return MapType(typeName.Substring(0, typeName.Length - 2)) + "[]";
+            // Hybrid generic type: TList<string>,
+            // Dictionary<string, Integer>, nested generics.
+            // Type arguments go through MapType recursively, so
+            // Delphi names (Integer, string, TDateTime, ...)
+            // convert inside the angle brackets too.
+            List<string> genericArgs = GenericTypeArgs(typeName);
+            if (genericArgs != null)
+            {
+                string baseName = typeName.Substring(
+                    0, typeName.IndexOf('<'));
+                var mappedArgs = new List<string>();
+                foreach (string arg in genericArgs)
+                    mappedArgs.Add(MapType(arg));
+                return MapGenericBase(baseName) + "<" +
+                    string.Join(", ", mappedArgs) + ">";
+            }
             // Set/array aliases resolve to the underlying type;
             // simple aliases keep their name (using-alias emitted).
+            // Generic and System.* aliases cannot be using-aliases
+            // here, so they resolve to the target type as well.
             string aliasTarget;
             if (_aliasTargets.TryGetValue(BaseTypeName(typeName) ?? "",
                     out aliasTarget) &&
                 (IsSetType(aliasTarget) ||
                  IsStaticArrayType(aliasTarget) ||
-                 aliasTarget.EndsWith("[]")))
+                 aliasTarget.EndsWith("[]") ||
+                 aliasTarget.IndexOf('<') >= 0 ||
+                 aliasTarget.StartsWith("System.",
+                     StringComparison.OrdinalIgnoreCase)))
                 return MapType(aliasTarget);
             string last = typeName;
             int dot = typeName.LastIndexOf('.');

@@ -87,7 +87,26 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   아니라 Vcl 본체행으로 판단해 제외. 샘플 examples/08-Shims,
   검사 10개 추가(총 203개 예상). 날짜(float) DFM 속성 변환,
   shim별 속성 화이트리스트는 TODO
-- .NET 하이브리드 문법 (uses System.*, DotNet.Call 대응)
+- [x] .NET 하이브리드 문법 (2026-12-17 구현, Windows 확인 대기):
+  uses System.* -> 생성 C# using(Delphi 이름공간 유닛
+  System.SysUtils/Vcl.Forms 등은 무시, 점 포함 비System은 주석
+  후 무시, Generics.Collections -> System.Collections.Generic),
+  제네릭 타입 TList<T>/TDictionary<K,V>와 List<T>/
+  Dictionary<K,V>(타입 인자 매핑, 중첩, 별칭 해결) ->
+  System.Collections.Generic 제네릭, TList<string>.Create와
+  점 경로 .NET 타입 Create(생성자 인자 통과), 정적 .NET 호출
+  System.Math.Max/System.DateTime.Now 점 경로 통과,
+  DotNet.Call('System.Math.Max', a, b) -> 직접 C# 호출
+  (문자열 리터럴 대상만, 아니면 TODO 주석). 제네릭 타입 식은
+  <...> 뒤에 '.'가 올 때만 투기적으로 파싱해 비교 연산자와
+  충돌하지 않는다. 샘플 examples/09-Hybrid, 검사 14개 추가
+  (총 217개 예상). 일반 제네릭 클래스 선언/제네릭 캐스트는
+  미지원, 제네릭 컬렉션은 선언만으로 자동 생성(TStringList
+  선례, Assigned 의미 차이)
+
+2단계 항목은 전부 구현됐다. 단계 완료 조건(Windows 빌드/실행
+검증)은 하이브리드 묶음의 09-Hybrid 실행과 적합성 217개 확인이
+남아 있어, 그 확인 후 2단계 완료로 기록한다.
 
 ## 3단계: 디자이너
 

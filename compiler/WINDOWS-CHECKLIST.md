@@ -27,6 +27,8 @@
       grid/dbgrid/dbctl/tree/list 검사 14개 추가)
 - [ ] 203 passed, 0 failed (3rd party shim 묶음:
       shim 검사 10개 추가)
+- [ ] 217 passed, 0 failed (.NET 하이브리드 문법 묶음:
+      hybrid 검사 14개 추가)
 
 ## 샘플 변환/실행
 
@@ -88,6 +90,9 @@
       `Value: 5 / Date: 2026-12-17` 표시, SpinEdit 값 변경과
       달력 날짜 선택 시 레이블 갱신 확인 (2026-12-17 실행 확인.
       적합성 총수는 미보고)
+- [ ] 09-Hybrid: 변환 -> 빌드 -> 실행, count=3 / raven /
+      sigmak / muse / raven age=30 / max=7 / min=3 /
+      path=a\b.txt / via DotNet.Call 출력 확인
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
 ## 셸

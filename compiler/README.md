@@ -166,6 +166,25 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   MuseDelphi.Shims.Samples(TSpinEdit/TCalendar), 샘플
   examples/08-Shims. TBitBtn은 표준 VCL이라 shim 팩이 아니라
   Vcl 본체에 넣는 것이 맞다고 판단해 팩에서 제외했다
+- .NET 하이브리드 문법: 기존 Delphi 소스는 그대로 두고 원하는
+  곳에서만 .NET 기능을 쓴다. `uses System.Collections.Generic,
+  System.IO;` -> 생성 C# `using` 지시어(Delphi 이름공간 유닛
+  System.SysUtils/Vcl.Forms 등은 무시, 점 포함 비System 이름은
+  생성 코드 주석을 남기고 무시, Generics.Collections는
+  System.Collections.Generic으로 대응). 제네릭 타입
+  `TList<string>`/`TDictionary<string, Integer>`(Delphi 표기)와
+  `List<string>`/`Dictionary<string, Integer>`(.NET 표기, 타입
+  인자도 Integer->int 등 매핑, 중첩 제네릭 포함) ->
+  System.Collections.Generic 제네릭으로 변환하고,
+  `TList<string>.Create` -> `new ...List<string>()`(제네릭/점
+  경로 타입의 생성자 인자는 통과). 정적 .NET 호출
+  `System.Math.Max(a, b)`/`System.DateTime.Now`는 점 경로 그대로
+  통과한다. 이스케이프 해치 `DotNet.Call('System.Math.Max', a, b)`
+  -> 직접 C# 호출 `System.Math.Max(a, b)`(첫 인자는 점 경로
+  문자열 리터럴만 허용, 아니면 TODO 주석). 샘플
+  examples/09-Hybrid. 일반 제네릭 클래스 선언
+  (`type TFoo<T> = class`)은 미지원이고, 제네릭 컬렉션 변수는
+  TStringList처럼 선언만으로 자동 생성된다(Assigned 의미 차이)
 
 미구현 (대표 항목):
 - 폼 상속/프레임/데이터모듈의 잔여: 조상 클래스나 프레임 클래스가
@@ -176,7 +195,9 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   집합/ident(색상 등)/
   바이너리 데이터(Glyph.Data 등)/컬렉션/리스트 프로퍼티는 모델에
   보존되지만 InitializeComponent 생성에서는 TODO 주석으로 건너뛴다
-- 제네릭, 포인터/메모리, asm 블록, 메서드 포인터 일반형.
+- 일반 제네릭 클래스 선언(type TFoo<T> = class), 제네릭 캐스트
+  (TList<string>(obj)), 포인터/메모리, asm 블록, 메서드 포인터
+  일반형.
   집합/배열/인터페이스/Variant의 잔여: 열거형 타입 경계 배열
   (array[TDay]), open array 리터럴 전달([1, 2]를 array of const
   파라미터로), 다차원 SetLength, 인터페이스 GUID 기반
@@ -204,6 +225,5 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   속성 변환, shim별 속성 화이트리스트), Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
   MIME 첨부, FTP 액티브 모드 등). TImage.Picture/Glyph 등
   바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석
-- .NET 하이브리드 문법 (uses System.* 등) — 설계만 있고 미구현
 - Roslyn 직접 컴파일/배포 형태 — 생성 .csproj를 dotnet build로 빌드하는
   방식부터 시작한다

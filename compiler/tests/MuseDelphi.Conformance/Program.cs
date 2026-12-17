@@ -2230,6 +2230,97 @@ namespace MuseDelphi.Conformance
                 try { Directory.Delete(shimDir, true); } catch { }
             }
 
+            // Hybrid .NET syntax: uses System.*, generics,
+            // static .NET calls, DotNet.Call escape hatch.
+            {
+                string hybrid = Transpile(
+                    "program Hybrid;\n" +
+                    "{$APPTYPE CONSOLE}\n" +
+                    "uses SysUtils, System.Text, System.IO, " +
+                    "Generics.Collections;\n" +
+                    "type TNames = TList<string>;\n" +
+                    "var names: TList<string>; ages: Dictionary<string, Integer>;\n" +
+                    "    grid: TList<TList<Integer>>; aliasNames: TNames;\n" +
+                    "    m: Integer; sb: System.Text.StringBuilder;\n" +
+                    "begin\n" +
+                    "  names := TList<string>.Create;\n" +
+                    "  names.Add('raven');\n" +
+                    "  ages := Dictionary<string, Integer>.Create;\n" +
+                    "  ages.Add('raven', 30);\n" +
+                    "  m := System.Math.Max(3, 7);\n" +
+                    "  m := DotNet.Call('System.Math.Min', 3, 7);\n" +
+                    "  DotNet.Call('System.Console.WriteLine', 'hi');\n" +
+                    "  WriteLn(names[0] + IntToStr(names.Count) + " +
+                    "IntToStr(ages['raven']));\n" +
+                    "  WriteLn(IntToStr(System.DateTime.Now.Year));\n" +
+                    "  sb := System.Text.StringBuilder.Create;\n" +
+                    "  with names do Add('muse');\n" +
+                    "end.\n");
+                Check("hybrid: uses System.* becomes using",
+                    hybrid.Contains("using System.Text;") &&
+                    hybrid.Contains("using System.IO;"));
+                Check("hybrid: generic list declaration",
+                    hybrid.Contains(
+                        "System.Collections.Generic.List<string> names"));
+                Check("hybrid: generic dictionary declaration",
+                    hybrid.Contains(
+                        "System.Collections.Generic.Dictionary<string, int> ages"));
+                Check("hybrid: nested generic declaration",
+                    hybrid.Contains(
+                        "System.Collections.Generic.List<" +
+                        "System.Collections.Generic.List<int>> grid"));
+                Check("hybrid: generic alias resolves",
+                    hybrid.Contains(
+                        "System.Collections.Generic.List<string> aliasNames"));
+                Check("hybrid: generic Create and Add args",
+                    hybrid.Contains(
+                        "names = new System.Collections.Generic.List<string>();") &&
+                    hybrid.Contains("names.Add(\"raven\");") &&
+                    !hybrid.Contains("Add()("));
+                Check("hybrid: indexer and Count",
+                    hybrid.Contains("names[0]") &&
+                    hybrid.Contains("names.Count") &&
+                    hybrid.Contains("ages[\"raven\"]"));
+                Check("hybrid: static .NET call and member",
+                    hybrid.Contains("m = System.Math.Max(3, 7);") &&
+                    hybrid.Contains("System.DateTime.Now.Year") &&
+                    !hybrid.Contains("Now()"));
+                Check("hybrid: DotNet.Call becomes direct call",
+                    hybrid.Contains("m = System.Math.Min(3, 7);") &&
+                    hybrid.Contains(
+                        "System.Console.WriteLine(\"hi\");") &&
+                    !hybrid.Contains("DotNet.Call"));
+                Check("hybrid: dotted .NET Create",
+                    hybrid.Contains(
+                        "sb = new System.Text.StringBuilder();"));
+                Check("hybrid: with generic collection member",
+                    hybrid.Contains(".Add(\"muse\");"));
+
+                string hybridBad = Transpile(
+                    "program T;\n" +
+                    "uses SysUtils, Foo.Bar, System.SysUtils;\n" +
+                    "var x, a, b, c: Integer; target: string;\n" +
+                    "begin\n" +
+                    "  x := DotNet.Call(target, 1);\n" +
+                    "  DotNet.Call(target);\n" +
+                    "  if a < b then x := 1;\n" +
+                    "  if (a < b) and (c > a) then x := 2;\n" +
+                    "end.\n");
+                Check("hybrid: dotted non-System uses ignored",
+                    hybridBad.Contains(
+                        "// museDelphi: dotted uses 'Foo.Bar' ignored") &&
+                    !hybridBad.Contains("using Foo.Bar;") &&
+                    !hybridBad.Contains("using System.SysUtils;"));
+                Check("hybrid: DotNet.Call non-literal TODO",
+                    hybridBad.Contains(
+                        "TODO museDelphi: DotNet.Call needs a " +
+                        "string literal target") &&
+                    !hybridBad.Contains("DotNet.Call("));
+                Check("hybrid: comparisons not generic types",
+                    hybridBad.Contains("if ((a < b))") &&
+                    hybridBad.Contains("(c > a)"));
+            }
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));

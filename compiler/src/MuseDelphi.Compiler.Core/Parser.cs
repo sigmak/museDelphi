@@ -1115,9 +1115,76 @@ namespace MuseDelphi.Compiler.Core
                 {
                     // pointer dereference: passed through in skeleton
                 }
+                else if (IsSymbol("<"))
+                {
+                    // Hybrid generic type expression:
+                    // TList<string>.Create, Dictionary<string,
+                    // Integer>.Create, TFoo<Integer>.Bar(...).
+                    // Speculative: only when <type, ...> is
+                    // immediately followed by '.' is it a generic
+                    // type; otherwise
+                    // restore and let ParseComparison see the '<'
+                    // (a < b, a < b > c, Foo(a < b, c) stay
+                    // comparisons). The type text is carried in an
+                    // IdentExpr name for CodeGen.MapType.
+                    int save = _pos;
+                    string typeText = TryParseGenericTypeText(expr);
+                    if (typeText == null)
+                    {
+                        _pos = save;
+                        break;
+                    }
+                    expr = new IdentExpr { Name = typeText };
+                }
                 else break;
             }
             return expr;
+        }
+
+        // Flatten an identifier/member chain (System.Text.
+        // StringBuilder) to its dotted text, or null when the
+        // expression is not a plain type path.
+        private static string TypePathText(Expr expr)
+        {
+            var ident = expr as IdentExpr;
+            if (ident != null) return ident.Name;
+            var member = expr as MemberExpr;
+            if (member != null)
+            {
+                string target = TypePathText(member.Target);
+                if (target != null) return target + "." + member.Name;
+            }
+            return null;
+        }
+
+        // At '<': parse <type, ...> and require '.' right
+        // after '>'. ('(' is not accepted: Foo(a < b, c > (d))
+        // is two comparisons, not a generic cast.)
+        // Returns "Base<Arg, Arg>" text, or null (the
+        // caller restores the position) when this is really a
+        // comparison. Type arguments use ParseTypeName, so nested
+        // generics (TList<TList<Integer>>) work: the lexer emits
+        // '>' '>' as two tokens.
+        private string TryParseGenericTypeText(Expr expr)
+        {
+            string basePath = TypePathText(expr);
+            if (basePath == null) return null;
+            try
+            {
+                ExpectSymbol("<");
+                var args = new List<string>();
+                args.Add(ParseTypeName());
+                while (MatchSymbol(","))
+                    args.Add(ParseTypeName());
+                ExpectSymbol(">");
+                if (!IsSymbol("."))
+                    return null;
+                return basePath + "<" + string.Join(", ", args) + ">";
+            }
+            catch (ParseException)
+            {
+                return null;
+            }
         }
 
         private Expr ParsePrimary()
