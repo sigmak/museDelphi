@@ -2004,6 +2004,232 @@ namespace MuseDelphi.Conformance
                 try { Directory.Delete(inheritDir, true); } catch { }
             }
 
+            // Third-party shims (musedelphic.shims.json): a mapped
+            // Delphi class generates its C# shim type in the DFM
+            // code and in field types; unmapped classes keep the
+            // TODO comment; a malformed declaration warns and is
+            // ignored.
+            {
+                var shimMessages = new List<string>();
+                ShimSet shimSet = ShimSet.Parse(
+                    "{\"shims\": [" +
+                    "{\"delphiClass\": \"TSpinEdit\", " +
+                    "\"csharpType\": \"MuseDelphi.Shims.Samples.TSpinEdit\", " +
+                    "\"unit\": \"Spin\"}, " +
+                    "{\"delphiClass\": \"TCalendar\", " +
+                    "\"csharpType\": \"MuseDelphi.Shims.Samples.TCalendar\", " +
+                    "\"unit\": \"Calendar\"}, " +
+                    "{\"delphiClass\": \"TSerialPort\", " +
+                    "\"csharpType\": \"Acme.Shims.TSerialPort\", " +
+                    "\"visual\": false}]}",
+                    Path.GetTempPath(), shimMessages);
+                Check("shim: json mappings parsed",
+                    shimSet.Mappings.Count == 3 &&
+                    shimSet.Find("tspinedit").CSharpType ==
+                        "MuseDelphi.Shims.Samples.TSpinEdit" &&
+                    shimSet.Find("TSerialPort").Visual == false &&
+                    shimMessages.Count == 0);
+
+                var badMessages = new List<string>();
+                ShimSet badSet = ShimSet.Parse(
+                    "{\"nope\": []}", Path.GetTempPath(), badMessages);
+                Check("shim: malformed declaration warns and is ignored",
+                    badSet.IsEmpty && badMessages.Count == 1 &&
+                    badMessages[0].Contains("warning"));
+
+                var shimContext = new ProjectContext();
+                shimContext.Shims = shimSet;
+                string shimUnit =
+                    "unit MainUnit;\n" +
+                    "interface\n" +
+                    "uses SysUtils, Classes, Controls, Forms, Spin, Calendar;\n" +
+                    "type\n" +
+                    "  TMainForm = class(TForm)\n" +
+                    "    SpinEdit1: TSpinEdit;\n" +
+                    "    Calendar1: TCalendar;\n" +
+                    "    SerialPort1: TSerialPort;\n" +
+                    "    procedure SpinEdit1Change(Sender: TObject);\n" +
+                    "    procedure FormCreate(Sender: TObject);\n" +
+                    "  end;\n" +
+                    "var MainForm: TMainForm;\n" +
+                    "implementation\n" +
+                    "{$R *.dfm}\n" +
+                    "procedure TMainForm.SpinEdit1Change(Sender: TObject);\n" +
+                    "begin\n" +
+                    "end;\n" +
+                    "procedure TMainForm.FormCreate(Sender: TObject);\n" +
+                    "begin\n" +
+                    "  with SpinEdit1 do Value := 3;\n" +
+                    "end;\n" +
+                    "end.\n";
+                string shimDfmText =
+                    "object MainForm: TMainForm\n" +
+                    "  Left = 200\n" +
+                    "  Top = 120\n" +
+                    "  Width = 420\n" +
+                    "  Height = 320\n" +
+                    "  Caption = 'Shims'\n" +
+                    "  OnCreate = FormCreate\n" +
+                    "  object SpinEdit1: TSpinEdit\n" +
+                    "    Left = 16\n" +
+                    "    Top = 16\n" +
+                    "    Width = 121\n" +
+                    "    Height = 22\n" +
+                    "    MaxValue = 10\n" +
+                    "    MinValue = 0\n" +
+                    "    Value = 5\n" +
+                    "    OnChange = SpinEdit1Change\n" +
+                    "  end\n" +
+                    "  object Calendar1: TCalendar\n" +
+                    "    Left = 16\n" +
+                    "    Top = 56\n" +
+                    "    Width = 227\n" +
+                    "    Height = 160\n" +
+                    "    Day = 17\n" +
+                    "    Month = 12\n" +
+                    "    Year = 2026\n" +
+                    "    StartOfWeek = dowMonday\n" +
+                    "  end\n" +
+                    "  object SerialPort1: TSerialPort\n" +
+                    "    Left = 300\n" +
+                    "    Top = 16\n" +
+                    "  end\n" +
+                    "  object Widget1: TUnknownWidget\n" +
+                    "    Left = 16\n" +
+                    "    Top = 240\n" +
+                    "  end\n" +
+                    "end\n";
+                UnitNode shimParsed = new Parser(shimUnit).ParseUnit();
+                shimContext.AddUnit(shimParsed,
+                    DfmModel.Parse(shimDfmText));
+                string shimCode = CodeGen.Generate(shimParsed,
+                    DfmModel.Parse(shimDfmText), shimContext);
+                Check("shim: dfm component created as shim type",
+                    shimCode.Contains("this.SpinEdit1 = new " +
+                        "MuseDelphi.Shims.Samples.TSpinEdit();") &&
+                    shimCode.Contains(
+                        "this.Controls.Add(this.SpinEdit1);") &&
+                    shimCode.Contains("this.Calendar1 = new " +
+                        "MuseDelphi.Shims.Samples.TCalendar();"));
+                Check("shim: dfm properties and event mapped",
+                    shimCode.Contains("this.SpinEdit1.MaxValue = 10;") &&
+                    shimCode.Contains("this.SpinEdit1.Value = 5;") &&
+                    shimCode.Contains("this.SpinEdit1.OnChange = " +
+                        "SpinEdit1Change;") &&
+                    shimCode.Contains("this.Calendar1.Day = 17;") &&
+                    shimCode.Contains("this.Calendar1.StartOfWeek = " +
+                        "\"dowMonday\";"));
+                Check("shim: field type mapped",
+                    shimCode.Contains("public " +
+                        "MuseDelphi.Shims.Samples.TSpinEdit SpinEdit1;") &&
+                    shimCode.Contains("public " +
+                        "MuseDelphi.Shims.Samples.TCalendar Calendar1;"));
+                Check("shim: non-visual created but not parented",
+                    shimCode.Contains("this.SerialPort1 = new " +
+                        "Acme.Shims.TSerialPort();") &&
+                    !shimCode.Contains(
+                        "Controls.Add(this.SerialPort1)") &&
+                    !shimCode.Contains("this.SerialPort1.Left"));
+                Check("shim: unmapped component stays TODO",
+                    shimCode.Contains("// TODO museDelphi: " +
+                        "unsupported component Widget1: " +
+                        "TUnknownWidget"));
+                Check("shim: with member qualified",
+                    shimCode.Contains("_with0.Value = 3;"));
+
+                // A class declared in the project wins over a shim
+                // mapping of the same name.
+                string ownUnit =
+                    "unit OwnUnit;\n" +
+                    "interface\n" +
+                    "type\n" +
+                    "  TSpinEdit = class(TObject)\n" +
+                    "  end;\n" +
+                    "  THolder = class(TObject)\n" +
+                    "    Spin: TSpinEdit;\n" +
+                    "  end;\n" +
+                    "implementation\n" +
+                    "end.\n";
+                UnitNode ownParsed = new Parser(ownUnit).ParseUnit();
+                var ownContext = new ProjectContext();
+                ownContext.Shims = shimSet;
+                ownContext.AddUnit(ownParsed, null);
+                string ownCode = CodeGen.Generate(
+                    ownParsed, null, ownContext);
+                Check("shim: project class wins over mapping",
+                    ownCode.Contains("public TSpinEdit Spin;") &&
+                    !ownCode.Contains(
+                        "MuseDelphi.Shims.Samples.TSpinEdit Spin"));
+            }
+
+            // Shim reference lands in the generated .csproj.
+            string shimDir = Path.Combine(Path.GetTempPath(),
+                "musedelphi-conformance-shims-" +
+                Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(shimDir);
+            try
+            {
+                File.WriteAllText(Path.Combine(shimDir, "MainUnit.pas"),
+                    "unit MainUnit;\n" +
+                    "interface\n" +
+                    "uses Classes, Controls, Forms, Spin;\n" +
+                    "type\n" +
+                    "  TMainForm = class(TForm)\n" +
+                    "    SpinEdit1: TSpinEdit;\n" +
+                    "  end;\n" +
+                    "var MainForm: TMainForm;\n" +
+                    "implementation\n" +
+                    "{$R *.dfm}\n" +
+                    "end.\n");
+                File.WriteAllText(Path.Combine(shimDir, "MainUnit.dfm"),
+                    "object MainForm: TMainForm\n" +
+                    "  Caption = 'Shims'\n" +
+                    "  object SpinEdit1: TSpinEdit\n" +
+                    "    Left = 16\n" +
+                    "    Top = 16\n" +
+                    "    Value = 5\n" +
+                    "  end\n" +
+                    "end\n");
+                File.WriteAllText(Path.Combine(shimDir, "Shims.dpr"),
+                    "program Shims;\n" +
+                    "uses Forms, MainUnit in 'MainUnit.pas' {MainForm};\n" +
+                    "begin\n" +
+                    "  Application.Initialize;\n" +
+                    "  Application.CreateForm(TMainForm, MainForm);\n" +
+                    "  Application.Run;\n" +
+                    "end.\n");
+                File.WriteAllText(
+                    Path.Combine(shimDir, "Acme.Shims.csproj"),
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+                File.WriteAllText(
+                    Path.Combine(shimDir, "musedelphic.shims.json"),
+                    "{\"shims\": [{\"delphiClass\": \"TSpinEdit\", " +
+                    "\"csharpType\": \"Acme.Shims.TSpinEdit\", " +
+                    "\"reference\": \"Acme.Shims.csproj\", " +
+                    "\"unit\": \"Spin\"}]}\n");
+                CompileResult shimResult =
+                    MuseDelphi.Compiler.Core.Compiler.CompileProject(
+                        Path.Combine(shimDir, "Shims.dpr"),
+                        Path.Combine(shimDir, "out"),
+                        new CompilerOptions { EmitCs = true });
+                string shimCsproj = File.ReadAllText(
+                    shimResult.ProjectFile);
+                string shimMain = File.ReadAllText(Path.Combine(
+                    shimDir, "out", "obj", "MainUnit.cs"));
+                Check("shim: csproj reference and loaded message",
+                    shimCsproj.Contains("<ProjectReference Include=\"" +
+                        Path.Combine(shimDir, "Acme.Shims.csproj") +
+                        "\" />") &&
+                    shimMain.Contains(
+                        "new Acme.Shims.TSpinEdit()") &&
+                    shimResult.Messages.Exists(
+                        m => m.Contains("shims: loaded 1")));
+            }
+            finally
+            {
+                try { Directory.Delete(shimDir, true); } catch { }
+            }
+
             // Full project conversion into a temp folder
             string tempDir = Path.Combine(Path.GetTempPath(),
                 "musedelphi-conformance-" + Guid.NewGuid().ToString("N"));

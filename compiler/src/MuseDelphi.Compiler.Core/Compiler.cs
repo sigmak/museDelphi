@@ -165,6 +165,10 @@ namespace MuseDelphi.Compiler.Core
             }
 
             var context = new ProjectContext();
+            // Third-party shims declared next to the project file;
+            // a missing file is normal, a malformed one warns.
+            context.Shims = ShimSet.LoadFromDirectory(
+                inputDir, result.Messages);
             foreach (ParsedUnit unit in parsed)
                 context.AddUnit(unit.Unit, unit.Dfm);
             WarnMissingAncestors(result, parsed, context);
@@ -196,7 +200,8 @@ namespace MuseDelphi.Compiler.Core
                     ".csproj will have no usable references " +
                     "(use --lib-dir <compiler/src>)");
             File.WriteAllText(result.ProjectFile,
-                GenerateCsproj(result.ProjectName, isConsole, options),
+                GenerateCsproj(result.ProjectName, isConsole, options,
+                    context.Shims),
                 Encoding.UTF8);
             result.GeneratedFiles.Add(result.ProjectFile);
             return result;
@@ -277,7 +282,8 @@ namespace MuseDelphi.Compiler.Core
         }
 
         private static string GenerateCsproj(
-            string projectName, bool isConsole, CompilerOptions options)
+            string projectName, bool isConsole, CompilerOptions options,
+            ShimSet shims)
         {
             var sb = new StringBuilder();
             sb.AppendLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
@@ -307,6 +313,41 @@ namespace MuseDelphi.Compiler.Core
                     sb.AppendLine("    <ProjectReference Include=\"" + path + "\" />");
                 }
                 sb.AppendLine("  </ItemGroup>");
+            }
+            // Shim pack references declared in musedelphic.shims.json:
+            // .csproj -> ProjectReference, .dll -> Reference with a
+            // HintPath. Absolute paths, like the library references
+            // above; each distinct path is emitted once.
+            if (shims != null && !shims.IsEmpty)
+            {
+                var seen = new HashSet<string>(
+                    StringComparer.OrdinalIgnoreCase);
+                var lines = new List<string>();
+                foreach (ShimMapping mapping in shims.Mappings)
+                {
+                    string path = mapping.ReferencePath;
+                    if (string.IsNullOrEmpty(path) || !seen.Add(path))
+                        continue;
+                    if (path.EndsWith(".csproj",
+                            StringComparison.OrdinalIgnoreCase))
+                        lines.Add("    <ProjectReference Include=\"" +
+                            path + "\" />");
+                    else if (path.EndsWith(".dll",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        string name = Path.GetFileNameWithoutExtension(path);
+                        lines.Add("    <Reference Include=\"" + name + "\">");
+                        lines.Add("      <HintPath>" + path + "</HintPath>");
+                        lines.Add("    </Reference>");
+                    }
+                }
+                if (lines.Count > 0)
+                {
+                    sb.AppendLine("  <ItemGroup>");
+                    foreach (string line in lines)
+                        sb.AppendLine(line);
+                    sb.AppendLine("  </ItemGroup>");
+                }
             }
             sb.AppendLine("</Project>");
             return sb.ToString();

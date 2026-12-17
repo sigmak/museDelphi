@@ -8,8 +8,9 @@ namespace MuseDelphi.Compiler.Core
     /// DFM model -> InitializeComponent C# code. The VCL wrapper
     /// controls in MuseDelphi.Vcl, the DB components in
     /// MuseDelphi.Db, frame classes (inline nodes / TFrame
-    /// descendants) are created; unknown component classes
-    /// (third-party, ...) become comments for now.
+    /// descendants), and third-party classes with a shim mapping
+    /// (musedelphic.shims.json, see Shims.cs) are created; unknown
+    /// component classes without a mapping become TODO comments.
     ///
     /// Form inheritance: the generated class keeps the Delphi base
     /// class, so the base constructor has already created the
@@ -246,8 +247,11 @@ namespace MuseDelphi.Compiler.Core
             bool inheritedContext, bool isTopLevel)
         {
             bool isFrame = IsFrameNode(state, node);
+            ShimMapping shim = state.Context == null
+                ? null : state.Context.Shims.Find(node.ClassName);
             bool known = KnownControls.Contains(node.ClassName) ||
-                DbComponents.Contains(node.ClassName) || isFrame;
+                DbComponents.Contains(node.ClassName) || isFrame ||
+                shim != null;
             if (!known)
             {
                 sb.AppendLine("            // TODO museDelphi: unsupported component " +
@@ -272,7 +276,8 @@ namespace MuseDelphi.Compiler.Core
                 : "this." + node.Name;
             if (!inherited)
                 sb.AppendLine("            " + self + " = new " +
-                    node.ClassName + "();");
+                    (shim != null ? shim.CSharpType : node.ClassName) +
+                    "();");
 
             // Children first so properties referencing them
             // (TPageControl.ActivePage) resolve to created fields.
@@ -299,6 +304,7 @@ namespace MuseDelphi.Compiler.Core
 
             if (inherited) return; // already parented by the base/frame
             if (NonVisual.Contains(node.ClassName)) return;
+            if (shim != null && !shim.Visual) return;
             if (string.Equals(parentClass, "TMainMenu",
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(parentClass, "TPopupMenu",
@@ -404,15 +410,17 @@ namespace MuseDelphi.Compiler.Core
                 // Unknown component name: fall through to TODO.
             }
 
-            // Enum idents kept as strings on the wrapper.
+            // Enum idents kept as strings on the wrapper/shim.
             if (IsIdent(value))
             {
                 string lower = name.ToLowerInvariant();
                 if (lower == "shape" || lower == "style" ||
-                    lower == "viewstyle")
+                    lower == "viewstyle" || lower == "startofweek")
                 {
                     string csIdentName = lower == "shape" ? "Shape"
-                        : lower == "style" ? "Style" : "ViewStyle";
+                        : lower == "style" ? "Style"
+                        : lower == "viewstyle" ? "ViewStyle"
+                        : "StartOfWeek";
                     sb.AppendLine("            " + target + "." +
                         csIdentName + " = " +
                         CodeGen.Quote(value) + ";");
@@ -454,8 +462,12 @@ namespace MuseDelphi.Compiler.Core
 
             // Non-visual components have no geometry in WinForms;
             // Delphi stores design-time Left/Top for them anyway.
-            // The same holds for a data module root.
+            // The same holds for a data module root and for a
+            // shim declared "visual": false.
+            ShimMapping shim = state.Context == null
+                ? null : state.Context.Shims.Find(node.ClassName);
             if (NonVisual.Contains(node.ClassName) ||
+                (shim != null && !shim.Visual) ||
                 (isRoot && state.RootKind == "datamodule"))
             {
                 string lower = name.ToLowerInvariant();
@@ -585,6 +597,19 @@ namespace MuseDelphi.Compiler.Core
                 case "defaultcolwidth": return "DefaultColWidth";
                 case "defaultrowheight": return "DefaultRowHeight";
                 case "datafield": return "DataField";
+                // Shim-pack properties (Samples TSpinEdit/TCalendar
+                // and similar third-party controls). Date-valued
+                // properties (CalendarDate) are deliberately absent:
+                // a DFM float does not convert to System.DateTime,
+                // so they stay TODO comments.
+                case "minvalue": return "MinValue";
+                case "maxvalue": return "MaxValue";
+                case "value": return "Value";
+                case "editorenabled": return "EditorEnabled";
+                case "day": return "Day";
+                case "month": return "Month";
+                case "year": return "Year";
+                case "usecurrentdate": return "UseCurrentDate";
                 default: return null;
             }
         }

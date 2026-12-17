@@ -34,10 +34,14 @@ src/MuseDelphi.Db/            DB 호환 부분집합 (TDataSet 코어,
                               TClientDataSet 인메모리, TDataSource,
                               TADOConnection/Query/Table/DataSet;
                               실제 프로바이더는 NuGet + 등록 훅)
+src/MuseDelphi.Shims.Samples/ 첫 3rd party shim 팩 (Delphi Samples의
+                              TSpinEdit/TCalendar를 NumericUpDown/
+                              MonthCalendar 기반으로 재구현, Vcl 참조)
 src/MuseDelphi.Compiler.Core/ 렉서 -> 재귀 하강 파서 -> AST -> C# 코드 생성
                               + DprModel(.dpr 파싱) + DfmModel(텍스트/바이너리 DFM
                               파싱/직렬화) + WinFormsCodeGen(DFM ->
                               InitializeComponent) + SourceText(인코딩 감지)
+                              + Shims(musedelphic.shims.json 선언 로딩)
 src/musedelphic/              커맨드 라인 컴파일러 (.dpr/.pas, --emit-cs)
 src/MuseDelphi.Designer.Core/ 헤드리스 디자이너 세션 (DFM 모델 편집)
 src/MuseDelphi.Designer.UI/   컴포넌트 팔레트, Object Inspector (최소)
@@ -150,6 +154,18 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
   직렬화 가능. 실제 Delphi 4 바이너리 DFM 55개 코퍼스 파싱을
   Python 프로토타입으로 교차 확인 (C# 빌드 검증은 Windows 대기)
 - 소스 인코딩 감지: UTF-8 BOM/UTF-8/CP949 (CP949 디코딩 테이블 내장)
+- 3rd party shim: 프로젝트 옆 musedelphic.shims.json에 Delphi
+  클래스명 -> C# 타입, 참조할 .csproj/.dll 상대 경로, uses
+  유닛명, visual 여부를 선언하면, 매핑된 클래스가 DFM
+  컴포넌트 생성/부모 연결/공통 속성 대입과 필드/변수 타입,
+  Create에서 shim 타입으로 변환되고 생성 .csproj에 참조가
+  추가된다(.dcu/.bpl은 호스팅 불가라 같은 API의 C# 재구현으로
+  대응). 프로젝트 안에 같은 이름의 클래스가 있으면 그쪽이
+  우선하고, 매핑 없는 미지원 컴포넌트는 TODO 주석으로
+  건너뛰며, 잘못된 선언 파일은 경고 후 무시한다. 첫 팩
+  MuseDelphi.Shims.Samples(TSpinEdit/TCalendar), 샘플
+  examples/08-Shims. TBitBtn은 표준 VCL이라 shim 팩이 아니라
+  Vcl 본체에 넣는 것이 맞다고 판단해 팩에서 제외했다
 
 미구현 (대표 항목):
 - 폼 상속/프레임/데이터모듈의 잔여: 조상 클래스나 프레임 클래스가
@@ -184,7 +200,8 @@ dotnet tests/MuseDelphi.Conformance/bin/Release/net10.0/MuseDelphi.Conformance.d
 - VCL 컨트롤 35종 외 전부, DB 컨트롤 잔여(DFM Items.Data/
   Columns 컬렉션, DBGrid 셀 편집 반영, TListView OnChange의
   Delphi 시그니처)와 BDE, ADO 편집 반영(UpdateBatch),
-  3rd party shim, Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
+  TBitBtn 등 남은 표준 VCL 컨트롤, shim 잔여(날짜(float) DFM
+  속성 변환, shim별 속성 화이트리스트), Indy 부분집합 외 전부(UDP, explicit TLS/STARTTLS,
   MIME 첨부, FTP 액티브 모드 등). TImage.Picture/Glyph 등
   바이너리 그림, Font/Color 같은 ident·집합 프로퍼티는 TODO 주석
 - .NET 하이브리드 문법 (uses System.* 등) — 설계만 있고 미구현

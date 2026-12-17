@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- TNotifyEvent lives in MuseDelphi.Vcl. -->
+    <ProjectReference Include="../MuseDelphi.Vcl/MuseDelphi.Vcl.csproj" />
+  </ItemGroup>
+</Project>

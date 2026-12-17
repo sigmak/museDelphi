@@ -468,6 +468,29 @@ namespace MuseDelphi.Compiler.Core
                     "dsCalcFields", "dsFilter" })
                 _enumMembers[dsState] = "TDataSetState";
 
+            // Shim types (musedelphic.shims.json): register the
+            // common control members under the Delphi class name so
+            // 'with SpinEdit1 do Value := 3' qualifies. Only members
+            // in the shim contract are listed (see Shims.cs).
+            foreach (ShimMapping shim in _context.Shims.Mappings)
+            {
+                string t = shim.DelphiClass;
+                AddMember(t, "Caption", "string");
+                AddMember(t, "Text", "string");
+                foreach (string m in new[] { "Left", "Top", "Width",
+                        "Height", "Value", "MinValue", "MaxValue",
+                        "Increment", "Day", "Month", "Year" })
+                    AddMember(t, m, "Integer");
+                foreach (string m in new[] { "Visible", "Enabled",
+                        "EditorEnabled", "UseCurrentDate" })
+                    AddMember(t, m, "Boolean");
+                AddMember(t, "CalendarDate", null);
+                AddMember(t, "StartOfWeek", "string");
+                foreach (string m in new[] { "OnClick", "OnChange",
+                        "Show", "Hide", "SetFocus" })
+                    AddMember(t, m, null);
+            }
+
             foreach (EnumDecl enumDecl in unit.Enums)
                 foreach (EnumMemberDecl member in enumDecl.Members)
                     _enumMembers[member.Name] = enumDecl.Name;
@@ -2442,6 +2465,16 @@ namespace MuseDelphi.Compiler.Core
             string last = typeName;
             int dot = typeName.LastIndexOf('.');
             if (dot >= 0) last = typeName.Substring(dot + 1);
+            // Third-party shim mapping (musedelphic.shims.json): a
+            // source-less Delphi class becomes its C# shim type,
+            // unless the project declares a class of the same name
+            // (then the project's own class wins).
+            if (_context != null &&
+                _context.FindClass(last) == null)
+            {
+                ShimMapping shim = _context.Shims.Find(last);
+                if (shim != null) return shim.CSharpType;
+            }
             switch (last.ToLowerInvariant())
             {
                 case "integer": return "int";

@@ -73,7 +73,20 @@ museVB의 5단계(1 컴파일러 -> 2 완성 -> 3 디자이너 -> 4 IDE -> 5 배
   Vcl이 Db를 참조. 샘플 examples/07-Grids, 검사 14개 추가
   (총 193개 예상). DFM Items.Data/Columns 컬렉션, OnDrawCell,
   DBGrid 셀 편집 반영은 TODO
-- 3rd party shim 프레임워크 + 첫 팩 1종
+- [x] 3rd party shim 프레임워크 + 첫 팩 1종 (2026-12-17 구현,
+  Windows 확인 대기): 프로젝트 옆 musedelphic.shims.json 선언
+  (Delphi 클래스명 -> C# 타입, 참조 .csproj/.dll 상대 경로,
+  uses 유닛명, visual 여부). 매핑된 클래스는 DFM 컴포넌트
+  생성/부모 연결/공통 속성 대입, 필드/변수 타입, Create가
+  shim 타입으로 변환되고 생성 .csproj에 참조가 추가된다.
+  프로젝트 안에 같은 이름의 클래스가 있으면 그쪽 우선,
+  매핑 없는 컴포넌트는 TODO 주석 유지, 잘못된 선언 파일은
+  경고 후 무시. 첫 팩 MuseDelphi.Shims.Samples: Delphi
+  Samples의 TSpinEdit(NumericUpDown 기반)/TCalendar
+  (MonthCalendar 기반). TBitBtn은 표준 VCL이라 shim 팩이
+  아니라 Vcl 본체행으로 판단해 제외. 샘플 examples/08-Shims,
+  검사 10개 추가(총 203개 예상). 날짜(float) DFM 속성 변환,
+  shim별 속성 화이트리스트는 TODO
 - .NET 하이브리드 문법 (uses System.*, DotNet.Call 대응)
 
 ## 3단계: 디자이너

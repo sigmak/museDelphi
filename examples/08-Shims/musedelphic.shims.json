@@ -1,0 +1,1 @@
+{"shims":[{"csharpType":"MuseDelphi.Shims.Samples.TSpinEdit","delphiClass":"TSpinEdit","reference":"../../compiler/src/MuseDelphi.Shims.Samples/MuseDelphi.Shims.Samples.csproj","unit":"Spin"},{"csharpType":"MuseDelphi.Shims.Samples.TCalendar","delphiClass":"TCalendar","reference":"../../compiler/src/MuseDelphi.Shims.Samples/MuseDelphi.Shims.Samples.csproj","unit":"Calendar"}]}

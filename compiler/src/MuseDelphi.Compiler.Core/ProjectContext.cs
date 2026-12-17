@@ -52,6 +52,11 @@ namespace MuseDelphi.Compiler.Core
             new Dictionary<string, DfmNode>(
                 StringComparer.OrdinalIgnoreCase);
 
+        // Third-party component shims declared in
+        // musedelphic.shims.json next to the project (see Shims.cs).
+        // Empty when the project declares none.
+        public ShimSet Shims = new ShimSet();
+
         public void AddUnit(UnitNode unit, DfmNode dfm)
         {
             if (unit == null) return;
