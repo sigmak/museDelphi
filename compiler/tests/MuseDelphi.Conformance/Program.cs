@@ -889,6 +889,68 @@ namespace MuseDelphi.Conformance
             Check("designer: delete", session.DeleteSelected() &&
                 session.Root.Children.Count == 1);
 
+            // Designer canvas session (stage 3 first batch)
+            DesignerSession canvas = DesignerSession.NewForm();
+            DfmNode button1 = canvas.AddControl("TButton", 13, 21);
+            Check("designer: add at position snaps to grid",
+                button1.Name == "Button1" &&
+                button1.GetProperty("Left") == "16" &&
+                button1.GetProperty("Top") == "24" &&
+                button1.GetProperty("Caption") == "'Button1'");
+            DfmNode button2 = canvas.AddControl("TButton", 16, 64);
+            Check("designer: unique names",
+                button2.Name == "Button2" &&
+                canvas.Selected == button2);
+            canvas.MoveSelected(41, 47);
+            Check("designer: move snaps",
+                button2.GetProperty("Left") == "40" &&
+                button2.GetProperty("Top") == "48");
+            canvas.SnapEnabled = false;
+            canvas.MoveSelected(41, 47);
+            Check("designer: move without snap",
+                button2.GetProperty("Left") == "41" &&
+                button2.GetProperty("Top") == "47");
+            canvas.SnapEnabled = true;
+            canvas.ResizeSelected(101, 33);
+            Check("designer: resize snaps",
+                button2.GetProperty("Width") == "104" &&
+                button2.GetProperty("Height") == "32");
+            canvas.SetSelectedProperty("Caption", "'Run'");
+            canvas.SetSelectedProperty("Enabled", "False");
+            Check("designer: property set",
+                button2.GetProperty("Caption") == "'Run'" &&
+                button2.GetProperty("Enabled") == "False" &&
+                canvas.Modified);
+            Check("designer: rename rejects duplicate",
+                !canvas.RenameSelected("Button1") &&
+                canvas.RenameSelected("RunButton") &&
+                button2.Name == "RunButton");
+            DfmNode group = canvas.AddControl("TGroupBox", 16, 112);
+            DfmNode nested = canvas.AddControl(group, "TEdit", 8, 24);
+            Check("designer: add into container",
+                nested.Name == "Edit1" &&
+                canvas.ParentOf(nested) == group &&
+                group.Children.Count == 1);
+            Check("designer: delete nested selects parent",
+                canvas.DeleteSelected() &&
+                group.Children.Count == 0 &&
+                canvas.Selected == group);
+            string savedDfm = canvas.Save();
+            Check("designer: save serializes edits",
+                !canvas.Modified &&
+                savedDfm.Contains("object RunButton: TButton") &&
+                savedDfm.Contains("Caption = 'Run'") &&
+                savedDfm.Contains("object GroupBox1: TGroupBox"));
+            Check("designer: snap pure function",
+                DesignerSession.SnapToGrid(0) == 0 &&
+                DesignerSession.SnapToGrid(11) == 8 &&
+                DesignerSession.SnapToGrid(13) == 16 &&
+                DesignerSession.SnapToGrid(-5) == 0);
+            Check("designer: select by name",
+                canvas.Select("Button1") &&
+                canvas.Selected == button1 &&
+                !canvas.Select("NoSuchControl"));
+
             // IDE core build command
             string cmd = BuildCommandBuilder.BuildCommand(
                 "musedelphic", "C:\\proj\\App.dpr", "out");

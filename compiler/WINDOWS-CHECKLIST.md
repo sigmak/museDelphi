@@ -29,6 +29,8 @@
       shim 검사 10개 추가)
 - [ ] 217 passed, 0 failed (.NET 하이브리드 문법 묶음:
       hybrid 검사 14개 추가)
+- [ ] 229 passed, 0 failed (디자이너 캔버스 묶음:
+      designer 검사 12개 추가)
 
 ## 샘플 변환/실행
 
@@ -99,6 +101,14 @@
 ## 셸
 
 - [x] MuseDelphi.Designer 실행, 팔레트/인스펙터 표시 확인 (2026-12-16)
+- [ ] MuseDelphi.Designer 캔버스 편집: 인자 없이 실행 시 빈 폼,
+      팔레트에서 Button 선택 후 캔버스 클릭 배치(Button1), 클릭
+      선택 테두리, 드래그 이동(8px 스냅), 우하단 핸들 크기 조절,
+      방향키 이동, Delete 삭제, Object Inspector에서 Caption/
+      Left/Width 편집 시 캔버스 반영, 제목 * 표시, Save로 텍스트
+      DFM 저장 후 다시 열기, 기존 예제 DFM(예: 01-Calculator
+      Unit1.dfm) 인자로 열어 렌더링/편집 확인, 100% 배율에서
+      하단 잘림 없음
 - [x] MuseDelphi.IDE 실행, 프로젝트 경로 입력과 빌드 명령 표시 확인 (2026-12-16, Hello.dpr)
 
 ## 기록

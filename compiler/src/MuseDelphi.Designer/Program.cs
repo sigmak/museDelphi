@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Text;
 using System.Windows.Forms;
 using MuseDelphi.Designer.Core;
 using MuseDelphi.Designer.UI;
@@ -6,8 +8,12 @@ using MuseDelphi.Designer.UI;
 namespace MuseDelphi.Designer
 {
     /// <summary>
-    /// Minimal designer shell: palette + inspector over an empty form
-    /// model. The design canvas is future work (roadmap stage 3).
+    /// Designer shell (roadmap stage 3, first batch): open a .dfm
+    /// (text or binary), edit it on the canvas with palette and
+    /// Object Inspector, save back as text DFM. With no argument it
+    /// starts from a blank form; with a .dfm path it opens that
+    /// file. Event-handler stubs and .pas linking are the next
+    /// batch.
     /// </summary>
     internal static class Program
     {
@@ -16,55 +22,190 @@ namespace MuseDelphi.Designer
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new DesignerForm(
+                args.Length > 0 ? args[0] : null));
+        }
+    }
 
-            DesignerSession session;
-            if (args.Length > 0 && System.IO.File.Exists(args[0]))
+    internal class DesignerForm : Form
+    {
+        private DesignerSession _session;
+        private string _filePath;
+        private readonly DesignCanvas _canvas = new DesignCanvas();
+        private readonly ComponentPalette _palette =
+            new ComponentPalette();
+        private readonly ObjectInspector _inspector =
+            new ObjectInspector();
+
+        public DesignerForm(string path)
+        {
+            Width = 1100;
+            Height = 700;
+            MinimumSize = new System.Drawing.Size(720, 480);
+
+            var toolbar = new ToolStrip();
+            var openButton = new ToolStripButton("Open...");
+            var saveButton = new ToolStripButton("Save");
+            var saveAsButton = new ToolStripButton("Save As...");
+            var snapButton = new ToolStripButton("Snap 8px");
+            snapButton.CheckOnClick = true;
+            snapButton.Checked = true;
+            openButton.Click += delegate { OpenFile(); };
+            saveButton.Click += delegate { SaveFile(false); };
+            saveAsButton.Click += delegate { SaveFile(true); };
+            snapButton.CheckedChanged += delegate
             {
-                session = DesignerSession.Open(
-                    MuseDelphi.Compiler.Core.SourceText.ReadFile(args[0]));
-            }
-            else
+                if (_session != null)
+                    _session.SnapEnabled = snapButton.Checked;
+            };
+            toolbar.Items.Add(openButton);
+            toolbar.Items.Add(saveButton);
+            toolbar.Items.Add(saveAsButton);
+            toolbar.Items.Add(new ToolStripSeparator());
+            toolbar.Items.Add(snapButton);
+
+            var split = new SplitContainer();
+            split.Size = new System.Drawing.Size(1100, 660);
+            split.Dock = DockStyle.Fill;
+            split.Panel1MinSize = 160;
+            split.Panel2MinSize = 200;
+            _palette.Dock = DockStyle.Fill;
+            split.Panel1.Controls.Add(_palette);
+
+            var rightSplit = new SplitContainer();
+            rightSplit.Size = new System.Drawing.Size(900, 660);
+            rightSplit.Dock = DockStyle.Fill;
+            rightSplit.Panel1MinSize = 200;
+            rightSplit.Panel2MinSize = 220;
+            _canvas.Dock = DockStyle.Fill;
+            _inspector.Dock = DockStyle.Fill;
+            rightSplit.Panel1.Controls.Add(_canvas);
+            rightSplit.Panel2.Controls.Add(_inspector);
+            split.Panel2.Controls.Add(rightSplit);
+
+            Controls.Add(split);
+            Controls.Add(toolbar);
+
+            _palette.ClassPicked += delegate(object sender, string className)
             {
-                session = DesignerSession.Open(
-                    "object Form1: TForm1\r\n" +
-                    "  Caption = 'Form1'\r\n" +
-                    "  Width = 400\r\n" +
-                    "  Height = 300\r\n" +
-                    "end\r\n");
-            }
-
-            var form = new Form();
-            form.Text = "museDelphi Designer (skeleton)";
-            form.Width = 900;
-            form.Height = 600;
-
-            var palette = new ComponentPalette();
-            palette.Dock = DockStyle.Left;
-            palette.Width = 200;
-
-            var inspector = new ObjectInspector();
-            inspector.Dock = DockStyle.Right;
-            inspector.Width = 280;
-            inspector.ShowNode(session.Selected);
-
-            var canvas = new Label();
-            canvas.Dock = DockStyle.Fill;
-            canvas.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
-            canvas.Text = "Design canvas is not implemented yet.\r\n" +
-                "Double-click a palette item to add it to the DFM model.";
-
-            palette.ControlChosen += delegate(object sender, string className)
+                _canvas.PendingClass = className;
+                _canvas.Focus();
+            };
+            _canvas.SelectionChanged += delegate
             {
-                session.AddControl(className);
-                inspector.ShowNode(session.Selected);
-                canvas.Text = "Added " + session.Selected.Name +
-                    " (" + className + ") to " + session.Root.Name;
+                _inspector.ShowNode(_session.Selected);
+            };
+            _canvas.ModelChanged += delegate
+            {
+                _palette.ClearPick();
+                _inspector.ShowNode(_session.Selected);
+                UpdateTitle();
+            };
+            _inspector.PropertyEdited +=
+                delegate(object sender, PropertyEditEventArgs e)
+                {
+                    _session.SetSelectedProperty(e.Name, e.RawValue);
+                    _canvas.Rebuild();
+                    _inspector.ShowNode(_session.Selected);
+                    UpdateTitle();
+                };
+            _inspector.NameEdited += delegate(object sender, string name)
+            {
+                if (!_session.RenameSelected(name))
+                    MessageBox.Show(this,
+                        "Name is empty or already in use: " + name,
+                        "museDelphi Designer");
+                _canvas.Rebuild();
+                _inspector.ShowNode(_session.Selected);
+                UpdateTitle();
             };
 
-            form.Controls.Add(canvas);
-            form.Controls.Add(inspector);
-            form.Controls.Add(palette);
-            Application.Run(form);
+            if (path != null && File.Exists(path))
+                LoadFile(path);
+            else
+                SetSession(DesignerSession.NewForm(), null);
+
+            Shown += delegate
+            {
+                split.SplitterDistance = 200;
+                rightSplit.SplitterDistance =
+                    Math.Max(200, rightSplit.Width - 300);
+            };
+        }
+
+        private void SetSession(DesignerSession session, string path)
+        {
+            _session = session;
+            _filePath = path;
+            _canvas.PendingClass = null;
+            _canvas.SetSession(session);
+            _inspector.ShowNode(session.Selected);
+            UpdateTitle();
+        }
+
+        private void UpdateTitle()
+        {
+            string name = _filePath != null
+                ? Path.GetFileName(_filePath) : "(new form)";
+            Text = "museDelphi Designer - " + name +
+                (_session != null && _session.Modified ? " *" : "");
+        }
+
+        private void OpenFile()
+        {
+            using (var dialog = new OpenFileDialog())
+            {
+                dialog.Filter = "Delphi form (*.dfm)|*.dfm|All files|*.*";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                LoadFile(dialog.FileName);
+            }
+        }
+
+        private void LoadFile(string path)
+        {
+            try
+            {
+                // Bytes, so binary (TPF0) DFM opens too. Saving
+                // writes text DFM (see DesignerSession.Save).
+                DesignerSession session = DesignerSession.OpenBytes(
+                    File.ReadAllBytes(path));
+                SetSession(session, path);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not open DFM:\r\n" +
+                    ex.Message, "museDelphi Designer");
+            }
+        }
+
+        private void SaveFile(bool saveAs)
+        {
+            string path = _filePath;
+            if (saveAs || path == null)
+            {
+                using (var dialog = new SaveFileDialog())
+                {
+                    dialog.Filter =
+                        "Delphi form (*.dfm)|*.dfm|All files|*.*";
+                    dialog.DefaultExt = "dfm";
+                    if (path != null) dialog.FileName = path;
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    path = dialog.FileName;
+                }
+            }
+            try
+            {
+                File.WriteAllText(path, _session.Save(),
+                    new UTF8Encoding(false));
+                _filePath = path;
+                UpdateTitle();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not save DFM:\r\n" +
+                    ex.Message, "museDelphi Designer");
+            }
         }
     }
 }
