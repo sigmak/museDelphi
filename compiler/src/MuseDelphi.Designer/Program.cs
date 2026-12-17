@@ -14,8 +14,9 @@ namespace MuseDelphi.Designer
     /// starts from a blank form; with a .dfm path it opens that
     /// file. Editing includes multiple selection, rubber band,
     /// 8-direction handles, undo/redo, alignment, clipboard,
-    /// locking, and z-order. Event-handler stubs and .pas linking
-    /// are the next batch.
+    /// locking, and z-order. The inspector shows the full
+    /// per-class property/event catalogs; wiring an event
+    /// adds the handler stub to the .pas beside the .dfm.
     /// </summary>
     internal static class Program
     {
@@ -151,13 +152,13 @@ namespace MuseDelphi.Designer
             };
             _canvas.SelectionChanged += delegate
             {
-                _inspector.ShowNodes(_session.Selection);
+                _inspector.ShowNodes(_session.Selection, _session.Root);
                 UpdateStatus();
             };
             _canvas.ModelChanged += delegate
             {
                 _palette.ClearPick();
-                _inspector.ShowNodes(_session.Selection);
+                _inspector.ShowNodes(_session.Selection, _session.Root);
                 UpdateTitle();
                 UpdateStatus();
             };
@@ -170,12 +171,37 @@ namespace MuseDelphi.Designer
             _inspector.PropertyEdited +=
                 delegate(object sender, PropertyEditEventArgs e)
                 {
-                    _session.SetPropertyForSelection(
-                        e.Name, e.RawValue);
+                    if (e.RawValue == null)
+                        _session.RemovePropertyForSelection(e.Name);
+                    else
+                        _session.SetPropertyForSelection(
+                            e.Name, e.RawValue);
                     _canvas.Rebuild();
-                    _inspector.ShowNodes(_session.Selection);
+                    RefreshInspector();
                     UpdateTitle();
                     UpdateStatus();
+                };
+            _inspector.EventEdited +=
+                delegate(object sender, EventEditEventArgs e)
+                {
+                    if (!_session.SetEventHandler(
+                            e.EventName, e.HandlerName))
+                    {
+                        _statusLabel.Text =
+                            "Invalid handler name: " +
+                            e.HandlerName;
+                        RefreshInspector();
+                        return;
+                    }
+                    string note = e.HandlerName.Length == 0
+                        ? e.EventName + " unwired."
+                        : PasLinker.EnsureHandler(_filePath,
+                            e.HandlerName, e.Signature);
+                    RefreshInspector();
+                    UpdateTitle();
+                    UpdateStatus();
+                    _statusLabel.Text = note + "    " +
+                        _statusLabel.Text;
                 };
             _inspector.NameEdited += delegate(object sender, string name)
             {
@@ -184,7 +210,7 @@ namespace MuseDelphi.Designer
                         "Name is empty or already in use: " + name,
                         "museDelphi Designer");
                 _canvas.Rebuild();
-                _inspector.ShowNodes(_session.Selection);
+                RefreshInspector();
                 UpdateTitle();
                 UpdateStatus();
             };
@@ -202,13 +228,32 @@ namespace MuseDelphi.Designer
             };
         }
 
+        /// <summary>
+        /// Rebuild the inspector after the current grid edit
+        /// finishes (clearing rows inside CellEndEdit can throw).
+        /// </summary>
+        private void RefreshInspector()
+        {
+            if (!IsHandleCreated)
+            {
+                _inspector.ShowNodes(_session.Selection,
+                    _session.Root);
+                return;
+            }
+            BeginInvoke((MethodInvoker)delegate
+            {
+                _inspector.ShowNodes(_session.Selection,
+                    _session.Root);
+            });
+        }
+
         private void SetSession(DesignerSession session, string path)
         {
             _session = session;
             _filePath = path;
             _canvas.PendingClass = null;
             _canvas.SetSession(session);
-            _inspector.ShowNodes(session.Selection);
+            _inspector.ShowNodes(session.Selection, session.Root);
             UpdateTitle();
             UpdateStatus();
         }

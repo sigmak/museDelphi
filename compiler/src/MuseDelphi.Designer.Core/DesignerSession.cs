@@ -580,6 +580,68 @@ namespace MuseDelphi.Designer.Core
         }
 
         /// <summary>
+        /// Remove a property from every selected component (the
+        /// inspector uses this when a value returns to its
+        /// catalog default, like Delphi does).
+        /// </summary>
+        public void RemovePropertyForSelection(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            List<DfmNode> targets = EffectiveSelection();
+            if (targets.Count == 0 && Selected != null)
+                targets = new List<DfmNode> { Selected };
+            bool any = false;
+            foreach (DfmNode node in targets)
+                if (node.GetProperty(name) != null) any = true;
+            if (!any) return;
+            RecordUndo();
+            foreach (DfmNode node in targets)
+                node.RemoveProperty(name);
+            Modified = true;
+        }
+
+        /// <summary>
+        /// Wire (or, with an empty handler name, unwire) an event
+        /// on the primary selection: OnClick = Button1Click in
+        /// the DFM. Returns false for an invalid handler name.
+        /// </summary>
+        public bool SetEventHandler(string eventName,
+            string handlerName)
+        {
+            if (Selected == null ||
+                string.IsNullOrEmpty(eventName)) return false;
+            handlerName = (handlerName ?? "").Trim();
+            if (handlerName.Length > 0 &&
+                !IsIdentifier(handlerName)) return false;
+            string current = Selected.GetProperty(eventName);
+            if (handlerName.Length == 0 && current == null)
+                return true;
+            if (string.Equals(current, handlerName,
+                    StringComparison.OrdinalIgnoreCase))
+                return true;
+            RecordUndo();
+            if (handlerName.Length == 0)
+                Selected.RemoveProperty(eventName);
+            else
+                Selected.SetProperty(eventName, handlerName);
+            Modified = true;
+            return true;
+        }
+
+        /// <summary>Valid Pascal identifier (handler names).</summary>
+        public static bool IsIdentifier(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (!(char.IsLetter(name[0]) || name[0] == '_'))
+                return false;
+            for (int i = 1; i < name.Length; i++)
+                if (!(char.IsLetterOrDigit(name[i]) ||
+                      name[i] == '_'))
+                    return false;
+            return true;
+        }
+
+        /// <summary>
         /// Rename the selected component. Returns false when the name
         /// is empty or already used by another component.
         /// </summary>

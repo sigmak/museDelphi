@@ -224,6 +224,21 @@ namespace MuseDelphi.Compiler.Core
             Properties.Add(new DfmProperty { Name = name, Value = value });
         }
 
+        /// <summary>Remove a property; true when one was present.</summary>
+        public bool RemoveProperty(string name)
+        {
+            for (int i = 0; i < Properties.Count; i++)
+            {
+                if (string.Equals(Properties[i].Name, name,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    Properties.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public DfmNode Find(string name)
         {
             if (string.Equals(Name, name, StringComparison.OrdinalIgnoreCase))

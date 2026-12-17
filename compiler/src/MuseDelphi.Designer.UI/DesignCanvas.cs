@@ -40,6 +40,7 @@ namespace MuseDelphi.Designer.UI
         private enum DragMode { None, Move, Resize, RubberBand }
         private DragMode _mode = DragMode.None;
         private Control _dragControl;
+        private Control _captureControl;
         private Point _dragStartScreen;
         private Rectangle _dragStartBounds;
         private readonly Dictionary<Control, Rectangle> _groupStart =
@@ -340,6 +341,17 @@ namespace MuseDelphi.Designer.UI
                 _bandStartSurface = e.Location;
                 _bandDrawn = false;
                 control.Capture = true;
+                _captureControl = control;
+                return;
+            }
+            // Resize handles of the current primary selection win
+            // over whatever control received the click: the drawn
+            // handles sit outside the control bounds, so the
+            // click lands on the surface or a neighbour.
+            int primaryHandle = HitPrimaryHandle(control, e.Location);
+            if (primaryHandle >= 0)
+            {
+                StartResize(primaryHandle, control, e.Location);
                 return;
             }
             if (!_session.IsSelected(node) || node == _session.Root)
@@ -348,8 +360,10 @@ namespace MuseDelphi.Designer.UI
                 _session.AddToSelection(node); // make it primary
             RaiseSelection();
             InvalidateSelection();
-            // Resize handles of the primary selection take priority.
-            int handle = HitHandle(control, node, e.Location);
+            // First click on a handle of the newly selected
+            // control resizes instead of moving.
+            int handle = node == _session.Selected
+                ? HitPrimaryHandle(control, e.Location) : -1;
 
             if (node == _session.Root && handle < 0)
             {
@@ -359,6 +373,7 @@ namespace MuseDelphi.Designer.UI
                 _bandStartSurface = e.Location;
                 _bandDrawn = false;
                 control.Capture = true;
+                _captureControl = control;
                 return;
             }
             if (_session.IsLocked(node)) return;
@@ -377,39 +392,99 @@ namespace MuseDelphi.Designer.UI
             _mode = handle >= 0 ? DragMode.Resize : DragMode.Move;
             _session.BeginTransaction();
             control.Capture = true;
+            _captureControl = control;
         }
 
         /// <summary>
-        /// Which of the 8 handles (0..7 = NW,N,NE,E,SE,S,SW,W) the
-        /// point hits on the primary selection, or -1. Handles are
-        /// hit-tested inside the control's edge band so the mouse
-        /// event lands on the control itself.
+        /// Which resize handle of the primary selection the point
+        /// (in the receiving control's coordinates) hits, or -1.
+        /// Tested in surface coordinates against the drawn handle
+        /// centers with a generous tolerance, so clicks on the
+        /// part of a handle outside the control still resize.
         /// </summary>
-        private int HitHandle(Control control, DfmNode node, Point at)
+        private int HitPrimaryHandle(Control from, Point at)
         {
-            if (node != _session.Selected || _session.IsLocked(node))
+            if (_session == null || _surface == null) return -1;
+            DfmNode primary = _session.Selected;
+            if (primary == null || _session.IsLocked(primary))
                 return -1;
-            const int band = 7;
-            bool left = at.X < band;
-            bool right = at.X >= control.Width - band;
-            bool top = at.Y < band;
-            bool bottom = at.Y >= control.Height - band;
-            if (top && left) return 0;
-            if (top && right) return 2;
-            if (bottom && right) return 4;
-            if (bottom && left) return 6;
-            if (top) return 1;
-            if (right) return 3;
-            if (bottom) return 5;
-            if (left) return 7;
-            return -1;
+            Control primaryControl;
+            if (!_controls.TryGetValue(primary, out primaryControl))
+                return -1;
+            Point screen = from.PointToScreen(at);
+            if (primary == _session.Root)
+            {
+                Point inCanvas = PointToClient(screen);
+                Rectangle b = _surface.Bounds;
+                return HandleHitTest.Hit(b.X, b.Y, b.Width,
+                    b.Height, inCanvas.X, inCanvas.Y);
+            }
+            Point inSurface = _surface.PointToClient(screen);
+            Rectangle bounds = _surface.RectangleToClient(
+                primaryControl.RectangleToScreen(
+                    primaryControl.ClientRectangle));
+            return HandleHitTest.Hit(bounds.X, bounds.Y,
+                bounds.Width, bounds.Height,
+                inSurface.X, inSurface.Y);
+        }
+
+        private void StartResize(int handle, Control capture,
+            Point at)
+        {
+            DfmNode primary = _session.Selected;
+            Control primaryControl;
+            if (!_controls.TryGetValue(primary, out primaryControl))
+                return;
+            _dragControl = primaryControl;
+            _dragStartScreen = capture.PointToScreen(at);
+            _dragStartBounds = primaryControl.Bounds;
+            _groupStart.Clear();
+            _handle = handle;
+            _mode = DragMode.Resize;
+            _session.BeginTransaction();
+            capture.Capture = true;
+            _captureControl = capture;
+        }
+
+        private static bool IsResizeCursor(Cursor cursor)
+        {
+            return cursor == Cursors.SizeNWSE ||
+                cursor == Cursors.SizeNESW ||
+                cursor == Cursors.SizeNS ||
+                cursor == Cursors.SizeWE;
+        }
+
+        private static Cursor CursorForHandle(int handle)
+        {
+            switch (handle)
+            {
+                case 0:
+                case 4: return Cursors.SizeNWSE;
+                case 2:
+                case 6: return Cursors.SizeNESW;
+                case 1:
+                case 5: return Cursors.SizeNS;
+                case 3:
+                case 7: return Cursors.SizeWE;
+                default: return Cursors.Default;
+            }
         }
 
         private void OnControlMouseMove(object sender, MouseEventArgs e)
         {
             var control = (Control)sender;
             ReportMouse(control, e.Location);
-            if (_mode == DragMode.None || _dragControl == null) return;
+            if (_mode == DragMode.None)
+            {
+                int hover = PendingClass == null
+                    ? HitPrimaryHandle(control, e.Location) : -1;
+                if (hover >= 0)
+                    control.Cursor = CursorForHandle(hover);
+                else if (IsResizeCursor(control.Cursor))
+                    control.Cursor = Cursors.Default;
+                return;
+            }
+            if (_dragControl == null) return;
             Point now = control.PointToScreen(e.Location);
 
             if (_mode == DragMode.RubberBand)
@@ -444,13 +519,35 @@ namespace MuseDelphi.Designer.UI
                         Math.Max(0, entry.Value.Y + snappedDy));
                 }
             }
+            else if (_dragControl == _surface)
+            {
+                // Root form: keep the surface anchored, change
+                // size only (Left/Top of the form are not the
+                // surface offset).
+                _surface.Size = ResizedRootSize(dx, dy);
+            }
             else
             {
                 _dragControl.Bounds = ResizedBounds(dx, dy);
-                if (_dragControl == _surface)
-                    _surface.Size = _dragControl.Size;
             }
             InvalidateSelection();
+        }
+
+        private Size ResizedRootSize(int dx, int dy)
+        {
+            int width = _dragStartBounds.Width;
+            int height = _dragStartBounds.Height;
+            if (_handle == 2 || _handle == 3 || _handle == 4)
+                width = _session.Snap(width + dx);
+            if (_handle == 0 || _handle == 6 || _handle == 7)
+                width = _session.Snap(width - dx);
+            if (_handle == 4 || _handle == 5 || _handle == 6)
+                height = _session.Snap(height + dy);
+            if (_handle == 0 || _handle == 1 || _handle == 2)
+                height = _session.Snap(height - dy);
+            return new Size(
+                Math.Max(DesignerSession.GridSize, width),
+                Math.Max(DesignerSession.GridSize, height));
         }
 
         private Rectangle ResizedBounds(int dx, int dy)
@@ -504,7 +601,7 @@ namespace MuseDelphi.Designer.UI
                         rect.X, rect.Y, rect.Width, rect.Height,
                         additive);
                 _mode = DragMode.None;
-                _dragControl.Capture = false;
+                ReleaseCapture();
                 _dragControl = null;
                 RaiseSelection();
                 InvalidateSelection();
@@ -531,11 +628,20 @@ namespace MuseDelphi.Designer.UI
             }
             _session.EndTransaction();
             _mode = DragMode.None;
-            _dragControl.Capture = false;
+            ReleaseCapture();
             _dragControl = null;
             Rebuild();
             RaiseSelection();
             RaiseModel();
+        }
+
+        private void ReleaseCapture()
+        {
+            if (_captureControl != null)
+            {
+                _captureControl.Capture = false;
+                _captureControl = null;
+            }
         }
 
         private void DrawBand(Rectangle surfaceRect)
@@ -566,12 +672,26 @@ namespace MuseDelphi.Designer.UI
         {
             base.OnMouseDown(e);
             Focus();
-            if (_session != null && PendingClass == null &&
-                e.Button == MouseButtons.Left)
+            if (_session == null || e.Button != MouseButtons.Left)
+                return;
+            // Clicks just outside the form surface land here;
+            // the root form's handles live in that margin.
+            if (PendingClass == null)
             {
+                int handle = HitPrimaryHandle(this, e.Location);
+                if (handle >= 0)
+                {
+                    StartResize(handle, this, e.Location);
+                    return;
+                }
                 _session.SelectNode(_session.Root);
                 RaiseSelection();
                 InvalidateSelection();
+                // Selecting the root may reveal handles under
+                // the cursor; a second press resizes.
+                handle = HitPrimaryHandle(this, e.Location);
+                if (handle >= 0)
+                    StartResize(handle, this, e.Location);
             }
         }
 
@@ -581,6 +701,24 @@ namespace MuseDelphi.Designer.UI
             if (MousePositionChanged != null && _surface != null)
                 MousePositionChanged(this,
                     _surface.PointToClient(PointToScreen(e.Location)));
+            if (_mode != DragMode.None && _captureControl == this)
+                OnControlMouseMove(this, e);
+            else if (_mode == DragMode.None &&
+                     PendingClass == null && _session != null)
+            {
+                int hover = HitPrimaryHandle(this, e.Location);
+                if (hover >= 0)
+                    Cursor = CursorForHandle(hover);
+                else if (IsResizeCursor(Cursor))
+                    Cursor = Cursors.Default;
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_mode != DragMode.None && _captureControl == this)
+                OnControlMouseUp(this, e);
         }
 
         // ---- keyboard ----

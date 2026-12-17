@@ -1062,6 +1062,102 @@ namespace MuseDelphi.Conformance
                 order.SendSelectionToBack() &&
                 order.Root.Children[0] == orderA);
 
+            // Resize handles: centers sit outside the bounds
+            // (border inflate 3), tolerance 7, nearest wins.
+            Check("designer: handle hit outside bounds",
+                HandleHitTest.Hit(216, 16, 160, 23, 213, 13) == 0 &&
+                HandleHitTest.Hit(216, 16, 160, 23, 379, 42) == 4 &&
+                HandleHitTest.Hit(216, 16, 160, 23, 296, 13) == 1);
+            Check("designer: handle hit edge centers",
+                HandleHitTest.Hit(216, 16, 160, 23, 379, 27) == 3 &&
+                HandleHitTest.Hit(216, 16, 160, 23, 213, 27) == 7 &&
+                HandleHitTest.Hit(216, 16, 160, 23, 296, 42) == 5);
+            Check("designer: handle miss inside control",
+                HandleHitTest.Hit(216, 16, 160, 23, 296, 27) == -1 &&
+                HandleHitTest.Hit(216, 16, 160, 23, 200, 13) == -1);
+            Check("designer: handle nearest wins on small control",
+                HandleHitTest.Hit(16, 16, 65, 17, 13, 30) == 6 &&
+                HandleHitTest.Hit(16, 16, 65, 17, 13, 20) == 0);
+
+            // Property catalog covers every palette component.
+            bool catalogCoversAll = true;
+            foreach (ControlInfo info in ControlCatalog.Controls)
+            {
+                if (PropertyCatalog.ForClass(
+                        info.ClassName, false).Count < 4)
+                    catalogCoversAll = false;
+            }
+            Check("designer: property catalog covers palette",
+                catalogCoversAll);
+            List<PropertyInfo> comboProps =
+                PropertyCatalog.ForClass("TComboBox", false);
+            Check("designer: combo catalog properties",
+                comboProps.Exists(delegate(PropertyInfo i)
+                    { return i.Name == "Items.Strings" &&
+                        i.Kind == PropertyKind.StringList; }) &&
+                comboProps.Exists(delegate(PropertyInfo i)
+                    { return i.Name == "ItemIndex" &&
+                        i.DefaultRaw == "-1"; }) &&
+                comboProps.Exists(delegate(PropertyInfo i)
+                    { return i.Name == "Style" &&
+                        i.Kind == PropertyKind.Enum &&
+                        i.Options != null &&
+                        i.Options.Length >= 3; }) &&
+                comboProps.Exists(delegate(PropertyInfo i)
+                    { return i.Name == "Anchors" &&
+                        i.DefaultRaw == "[akLeft, akTop]"; }));
+            Check("designer: root catalog properties",
+                PropertyCatalog.ForClass("TForm1", true).Exists(
+                    delegate(PropertyInfo i)
+                    { return i.Name == "Caption"; }) &&
+                PropertyCatalog.ForClass("TForm1", true).Exists(
+                    delegate(PropertyInfo i)
+                    { return i.Name == "BorderStyle" &&
+                        i.Kind == PropertyKind.Enum; }));
+            Check("designer: common catalog for multi-select",
+                PropertyCatalog.CommonForClasses(
+                    new List<string> { "TButton", "TEdit" })
+                    .Exists(delegate(PropertyInfo i)
+                    { return i.Name == "Left"; }) &&
+                !PropertyCatalog.CommonForClasses(
+                    new List<string> { "TButton", "TEdit" })
+                    .Exists(delegate(PropertyInfo i)
+                    { return i.Name == "Caption"; }));
+
+            // Event catalog: only wrapper-implemented events.
+            Check("designer: event catalog button and timer",
+                PropertyCatalog.EventsForClass("TButton", false)
+                    .Exists(delegate(EventInfo i)
+                    { return i.Name == "OnClick"; }) &&
+                PropertyCatalog.EventsForClass("TTimer", false)
+                    .Exists(delegate(EventInfo i)
+                    { return i.Name == "OnTimer"; }) &&
+                PropertyCatalog.EventsForClass("TBevel", false)
+                    .Count == 0);
+            Check("designer: event catalog grid signature",
+                PropertyCatalog.EventsForClass("TStringGrid",
+                        false)
+                    .Exists(delegate(EventInfo i)
+                    { return i.Name == "OnSelectCell" &&
+                        i.Signature.Contains("CanSelect"); }));
+            DesignerSession wire = DesignerSession.NewForm();
+            DfmNode wireButton = wire.AddControl("TButton", 16, 16);
+            wire.SelectNode(wireButton);
+            Check("designer: set event handler serializes",
+                wire.SetEventHandler("OnClick", "Button1Click") &&
+                wire.Save().Contains("OnClick = Button1Click"));
+            Check("designer: clear event handler removes",
+                wire.SetEventHandler("OnClick", "") &&
+                !wire.Save().Contains("OnClick"));
+            Check("designer: invalid handler name rejected",
+                !wire.SetEventHandler("OnClick", "1Bad Name") &&
+                DesignerSession.IsIdentifier("Button1Click") &&
+                !DesignerSession.IsIdentifier(""));
+            wire.SetSelectedProperty("Visible", "False");
+            wire.RemovePropertyForSelection("Visible");
+            Check("designer: remove property for selection",
+                wireButton.GetProperty("Visible") == null);
+
             // IDE core build command
             string cmd = BuildCommandBuilder.BuildCommand(
                 "musedelphic", "C:\\proj\\App.dpr", "out");
