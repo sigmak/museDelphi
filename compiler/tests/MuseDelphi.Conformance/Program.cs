@@ -981,9 +981,9 @@ namespace MuseDelphi.Conformance
             Check("designer: transaction is one undo step",
                 editB1.GetProperty("Left") == "40" &&
                 edit.Undo() &&
-                editB1.GetProperty("Left") == "24" &&
+                edit.Root.Find("Button1").GetProperty("Left") == "24" &&
                 edit.Redo() &&
-                editB1.GetProperty("Left") == "40");
+                edit.Root.Find("Button1").GetProperty("Left") == "40");
 
             DesignerSession align = DesignerSession.NewForm();
             DfmNode alignA = align.AddControl("TButton", 16, 16);
@@ -996,19 +996,19 @@ namespace MuseDelphi.Conformance
                 alignB.GetProperty("Left") == "160");
             Check("designer: undo and redo align",
                 align.Undo() &&
-                alignA.GetProperty("Left") == "16" &&
+                align.Root.Find("Button1").GetProperty("Left") == "16" &&
                 align.Redo() &&
-                alignA.GetProperty("Left") == "160");
+                align.Root.Find("Button1").GetProperty("Left") == "160");
             Check("designer: align top",
                 align.AlignSelection(AlignMode.Top) &&
-                alignB.GetProperty("Top") == "16");
+                align.Root.Find("Button2").GetProperty("Top") == "16");
             DfmNode alignEdit = align.AddControl("TEdit", 16, 128);
             align.SelectNode(alignA);
             align.AddToSelection(alignEdit);
             Check("designer: make same width",
                 align.MakeSameSize(true, false) &&
-                alignA.GetProperty("Width") == "121" &&
-                alignA.GetProperty("Height") == "25");
+                align.Root.Find("Button1").GetProperty("Width") == "121" &&
+                align.Root.Find("Button1").GetProperty("Height") == "25");
 
             DesignerSession spread = DesignerSession.NewForm();
             spread.AddControl("TButton", 16, 16);
@@ -1038,15 +1038,18 @@ namespace MuseDelphi.Conformance
 
             edit.SelectNode(editB1);
             edit.ToggleLockSelection();
-            string lockedLeft = editB1.GetProperty("Left");
+            string lockedLeft =
+                edit.Root.Find("Button1").GetProperty("Left");
             edit.MoveSelected(200, 200);
             Check("designer: locked cannot move or delete",
-                edit.IsLocked(editB1) &&
-                editB1.GetProperty("Left") == lockedLeft &&
+                edit.IsLocked(edit.Root.Find("Button1")) &&
+                edit.Root.Find("Button1").GetProperty("Left") ==
+                    lockedLeft &&
                 !edit.DeleteSelected());
             edit.ToggleLockSelection();
             Check("designer: unlock",
-                !edit.IsLocked(editB1) && edit.DeleteSelected());
+                !edit.IsLocked(edit.Root.Find("Button1")) &&
+                edit.DeleteSelected());
 
             DesignerSession order = DesignerSession.NewForm();
             DfmNode orderA = order.AddControl("TButton", 16, 16);

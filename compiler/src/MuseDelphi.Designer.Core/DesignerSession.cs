@@ -134,7 +134,28 @@ namespace MuseDelphi.Designer.Core
 
         public bool IsSelected(DfmNode node)
         {
-            return node != null && _selection.Contains(node);
+            return node != null && _selection.Contains(Resolve(node));
+        }
+
+        // Undo/redo restore by reparsing, which replaces every node
+        // object. A caller may still hold a pre-restore node; map it
+        // back to the live node of the same name.
+        private DfmNode Resolve(DfmNode node)
+        {
+            if (node == null || node == Root) return node;
+            if (ContainsNode(Root, node)) return node;
+            DfmNode live = Root.Find(node.Name);
+            return live != null ? live : node;
+        }
+
+        private static bool ContainsNode(DfmNode parent, DfmNode node)
+        {
+            foreach (DfmNode child in parent.Children)
+            {
+                if (child == node) return true;
+                if (ContainsNode(child, node)) return true;
+            }
+            return false;
         }
 
         public bool Select(string name)
@@ -149,6 +170,7 @@ namespace MuseDelphi.Designer.Core
         public void SelectNode(DfmNode node)
         {
             if (node == null) return;
+            node = Resolve(node);
             _selection.Clear();
             _selection.Add(node);
             Selected = node;
@@ -158,6 +180,7 @@ namespace MuseDelphi.Designer.Core
         public void AddToSelection(DfmNode node)
         {
             if (node == null || node == Root) return;
+            node = Resolve(node);
             if (_selection.Count == 1 && _selection[0] == Root)
                 _selection.Clear();
             if (!_selection.Contains(node)) _selection.Add(node);
@@ -168,6 +191,7 @@ namespace MuseDelphi.Designer.Core
         public void ToggleSelection(DfmNode node)
         {
             if (node == null || node == Root) return;
+            node = Resolve(node);
             if (_selection.Contains(node))
             {
                 _selection.Remove(node);
