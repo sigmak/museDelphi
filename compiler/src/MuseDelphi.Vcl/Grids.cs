@@ -125,7 +125,7 @@ namespace MuseDelphi.Vcl
             }
         }
 
-        public int RowCount
+        public new int RowCount
         {
             get { return Rows.Count; }
             set
@@ -277,7 +277,7 @@ namespace MuseDelphi.Vcl
             }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
         public TSelectCellEvent OnSelectCell { get; set; }
     }
 
@@ -417,7 +417,7 @@ namespace MuseDelphi.Vcl
             }
         }
 
-        public TDataSource DataSource
+        public new TDataSource DataSource
         {
             get { return _dataSource; }
             set
@@ -519,7 +519,7 @@ namespace MuseDelphi.Vcl
                 dataSet.RecNo = row + 1;
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
     }
 
     /// <summary>
@@ -846,7 +846,7 @@ namespace MuseDelphi.Vcl
             }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
     }
 
     /// <summary>
@@ -1066,7 +1066,7 @@ namespace MuseDelphi.Vcl
         }
 
         public TTVChangedEvent OnChange { get; set; }
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
     }
 
     /// <summary>Delphi TListColumn (subset).</summary>
@@ -1357,7 +1357,7 @@ namespace MuseDelphi.Vcl
             }
         }
 
-        public TNotifyEvent OnClick { get; set; }
+        public new TNotifyEvent OnClick { get; set; }
         public TNotifyEvent OnChange { get; set; }
         public TNotifyEvent OnDblClick { get; set; }
     }

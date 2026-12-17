@@ -55,9 +55,16 @@ namespace MuseDelphi.Compiler.Core
         public void AddUnit(UnitNode unit, DfmNode dfm)
         {
             if (unit == null) return;
-            UnitNames.Add(unit.Name);
-            if (HasStaticClass(unit))
-                UnitsWithStaticClass.Add(unit.Name);
+            // The program's generated class is named Program, not
+            // the program name; registering it would make a Delphi
+            // standard unit of the same name (program Grids; uses
+            // Grids) look like a project unit.
+            if (!unit.IsProgram)
+            {
+                UnitNames.Add(unit.Name);
+                if (HasStaticClass(unit))
+                    UnitsWithStaticClass.Add(unit.Name);
+            }
             foreach (ClassDecl cls in unit.Classes)
             {
                 if (!Classes.ContainsKey(cls.Name))
