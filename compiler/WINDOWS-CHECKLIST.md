@@ -49,11 +49,13 @@
       출력 확인 (2026-12-17, count=3 / 순회 3줄 / locate muse: 10 /
       after edit muse: 11 / done. 적합성 총수는 미보고)
 
-- [ ] Language 확장 2: 집합/배열/인터페이스/Variant 추가 후
+- [x] Language 확장 2: 집합/배열/인터페이스/Variant 추가 후
       변환 -> 빌드 -> 실행, 기존 9줄 뒤에 wed in days / overlap sat /
       mon excluded / squares 55 score 20 / grid 15 / names 3 b /
       hello greeter 2 / supports greeter / variant 42 /
       variant hello / variant total 7 / variant null 출력 확인
+      (2026-12-17 실행 검증. 적합성은 수정 전 163/164,
+      Null 매핑 수정 후 총수는 미보고)
 
 - [ ] 생성 C#를 눈으로 확인 (--emit-cs)
 
